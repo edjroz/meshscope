@@ -56,6 +56,74 @@ func TestAppendEventDefaultsToReasonableCap(t *testing.T) {
 	}
 }
 
+func TestTwoEndpointsCoexistWithoutCrossContamination(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	seed := EndpointID("seed")
+	worker := EndpointID("w1")
+
+	state := State{}.ApplySnapshot(seed, Snapshot{
+		At:    at,
+		Peers: []PeerView{{PeerID: "alice"}, {PeerID: "bob"}},
+		Replicators: []ReplicatorView{
+			{PeerID: "alice", Collections: []string{"User"}, Status: ReplicatorActive},
+		},
+		P2PCollections: []string{"User"},
+	})
+	state = state.ApplySnapshot(worker, Snapshot{
+		At:    at,
+		Peers: []PeerView{{PeerID: "carol"}},
+	})
+
+	// Per-endpoint isolation
+	if len(state.Peers[seed]) != 2 {
+		t.Errorf("seed peers = %d, want 2", len(state.Peers[seed]))
+	}
+	if len(state.Peers[worker]) != 1 {
+		t.Errorf("worker peers = %d, want 1", len(state.Peers[worker]))
+	}
+	if _, ok := state.Peers[worker]["alice"]; ok {
+		t.Errorf("worker should not see seed's alice peer")
+	}
+	if _, ok := state.Peers[seed]["carol"]; ok {
+		t.Errorf("seed should not see worker's carol peer")
+	}
+
+	// Aggregate counts use a set union — alice/bob/carol = 3 distinct peers
+	if got := state.PeerCount(); got != 3 {
+		t.Errorf("PeerCount = %d, want 3", got)
+	}
+	// Only seed has replicators; total = 1
+	if got := state.ReplicatorCount(); got != 1 {
+		t.Errorf("ReplicatorCount = %d, want 1", got)
+	}
+
+	// Endpoints registered in arrival order
+	if len(state.Endpoints) != 2 {
+		t.Fatalf("Endpoints len = %d, want 2", len(state.Endpoints))
+	}
+	if state.Endpoints[0].ID != seed || state.Endpoints[1].ID != worker {
+		t.Errorf("endpoint order = %v, want [seed w1]", state.Endpoints)
+	}
+
+	// A snapshot on one endpoint must NOT clobber the other endpoint's data.
+	state = state.ApplySnapshot(seed, Snapshot{At: at.Add(time.Second)}) // empty snapshot
+	if _, ok := state.Peers[worker]["carol"]; !ok {
+		t.Errorf("worker carol gone after seed re-snapshot — leakage between endpoints")
+	}
+}
+
+// PeerCount treats peers that show up under multiple endpoints as one peer.
+func TestPeerCountUnionsAcrossEndpoints(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	state := State{}.
+		ApplySnapshot("a", Snapshot{At: at, Peers: []PeerView{{PeerID: "shared"}, {PeerID: "only-a"}}}).
+		ApplySnapshot("b", Snapshot{At: at, Peers: []PeerView{{PeerID: "shared"}, {PeerID: "only-b"}}})
+
+	if got := state.PeerCount(); got != 3 {
+		t.Errorf("PeerCount = %d, want 3 (shared counted once)", got)
+	}
+}
+
 func TestApplySnapshotReplacesPeersAndReplicators(t *testing.T) {
 	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 	state := State{}.
