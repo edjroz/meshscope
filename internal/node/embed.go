@@ -34,7 +34,10 @@ func Start(ctx context.Context, cfg Config) (*Embedded, error) {
 		return nil, errors.New("StorePath required unless Ephemeral is set")
 	}
 	if len(cfg.P2PListen) == 0 {
-		cfg.P2PListen = []string{"/ip4/0.0.0.0/tcp/9171"}
+		// tcp/0 = OS picks a free port. Avoids colliding with a sibling
+		// defradb that already owns the canonical 9171 (common when the
+		// docker scale rig is up and publishes seed's 9171 onto the host).
+		cfg.P2PListen = []string{"/ip4/0.0.0.0/tcp/0"}
 	}
 
 	b := options.Node().

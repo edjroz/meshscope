@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- Default `--p2p-listen` is now `/ip4/0.0.0.0/tcp/0` (OS-assigned port)
+  instead of `/ip4/0.0.0.0/tcp/9171`, so the TUI no longer collides with
+  a sibling defradb (e.g. the docker scale rig's seed) that already owns
+  the canonical 9171 on the host.
 
 ## [0.0.1] - 2026-06-10
 ### Added

@@ -43,10 +43,16 @@ The seed uses a fixed Ed25519 keypair from `deploy/seed-key.bin` so other
 nodes (and your local TUI) have a stable multiaddr to dial. **That key is
 a development fixture — never reuse it in production.**
 
-Then run the TUI against the seed:
+Then run the TUI against the seed. By default the TUI binds its libp2p
+host to an OS-assigned port (`tcp/0`) so it does not collide with the
+seed's 9171 published on the host:
 
 ```bash
-go run . --bootstrap /ip4/127.0.0.1/tcp/9171/p2p/$(cat deploy/seed-peer-id.txt)
+# grab the seed's PeerID
+docker exec defra-control-seed /defradb client p2p info
+
+# point the TUI at the seed (use 127.0.0.1, the bridge IP isn't host-routable)
+go run . --bootstrap /ip4/127.0.0.1/tcp/9171/p2p/12D3Koo...
 ```
 
 ## Keybindings

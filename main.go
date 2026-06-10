@@ -39,7 +39,7 @@ func main() {
 	)
 	var p2pListen multiFlag
 	var bootstrap multiFlag
-	flag.Var(&p2pListen, "p2p-listen", "libp2p listen multiaddr (repeatable)")
+	flag.Var(&p2pListen, "p2p-listen", "libp2p listen multiaddr (repeatable; default /ip4/0.0.0.0/tcp/0, OS-assigned port)")
 	flag.Var(&bootstrap, "bootstrap", "peer multiaddr to dial on startup (repeatable)")
 	flag.Parse()
 
