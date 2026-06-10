@@ -18,6 +18,7 @@ import (
 	"github.com/edjroz/defra-control/internal/events"
 	"github.com/edjroz/defra-control/internal/model"
 	embed "github.com/edjroz/defra-control/internal/node"
+	"github.com/edjroz/defra-control/internal/remote"
 	"github.com/edjroz/defra-control/internal/snapshot"
 	"github.com/edjroz/defra-control/internal/ui"
 )
@@ -40,9 +41,19 @@ func main() {
 	)
 	var p2pListen multiFlag
 	var bootstrap multiFlag
+	var endpoints multiFlag
+	var endpointTokens multiFlag
 	flag.Var(&p2pListen, "p2p-listen", "libp2p listen multiaddr (repeatable; default /ip4/0.0.0.0/tcp/0, OS-assigned port)")
 	flag.Var(&bootstrap, "bootstrap", "peer multiaddr to dial on startup (repeatable)")
+	flag.Var(&endpoints, "endpoint", "remote DefraDB endpoint NAME=URL (repeatable; e.g. seed=http://127.0.0.1:9181)")
+	flag.Var(&endpointTokens, "endpoint-token", "bearer token NAME=TOKEN for a remote endpoint (repeatable)")
 	flag.Parse()
+
+	remoteEndpoints, err := parseEndpointFlags(endpoints, endpointTokens)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
 
 	if err := setupLogging(*logFile, *logLevel); err != nil {
 		fmt.Fprintf(os.Stderr, "log setup: %v\n", err)
@@ -85,7 +96,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	p := tea.NewProgram(ui.New(), tea.WithAltScreen(), tea.WithContext(ctx))
+	p := tea.NewProgram(ui.New().WithTick(*tick), tea.WithAltScreen(), tea.WithContext(ctx))
 
 	go func() {
 		for msg := range listener.Messages() {
@@ -107,6 +118,30 @@ func main() {
 			}
 		}
 	}()
+
+	// One snapshot goroutine per remote endpoint, mirroring the local one.
+	// Errors propagate through the SnapshotMsg.Err field; the reducer
+	// classifies them into EndpointStatus.
+	for _, ep := range remoteEndpoints {
+		src, err := remote.NewSource(model.EndpointID(ep.Name), ep.URL, ep.Token)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "endpoint %s: %v\n", ep.Name, err)
+			continue
+		}
+		go func(src *remote.Source) {
+			p.Send(snapshot.Collect(ctx, src.EndpointID(), src, time.Now()))
+			t := time.NewTicker(*tick)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case now := <-t.C:
+					p.Send(snapshot.Collect(ctx, src.EndpointID(), src, now))
+				}
+			}
+		}(src)
+	}
 
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "tui exited with error: %v\n", err)
