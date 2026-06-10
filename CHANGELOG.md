@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.0.2] - 2026-06-10
+### Added
+- `internal/actions` package defining the `Actions` interface
+  (Connect / Disconnect / AddReplicator / DeleteReplicator /
+  AddP2PCollections / DeleteP2PCollections) and a `ResultMsg` payload
+  for async outcome feedback. Embedded adapter wires straight onto
+  `*node.Embedded`'s `client.P2P` via `options.AddReplicator().SetCollectionNames`.
+- Connect / disconnect peers from the Peers tab (`c`, `d`).
+- Add / delete replicators from the Replicators tab (`a`, `d`).
+- New Collections tab (`6`) with subscribe / unsubscribe (`s`, `u`)
+  and an `(empty)` hint when the local node has no P2P collections.
+- Bubble Tea modal input system (`ui.Modal`) with `tab` focus cycling,
+  `esc` cancel, and `enter` submit (calls user-supplied `tea.Cmd`).
+- Per-action result feedback: ResultMsg appends an `EventEntry` to the
+  Events tab and surfaces a status line below the header that auto-clears
+  via `tea.Tick` after ~3 seconds.
+- Row selection on the Peers, Replicators, and Collections tabs.
+  `↑`/`↓` (or `k`/`j`) moves selection; the selected row renders with
+  a `▶` marker. `d` / `u` route to the selected row's endpoint
+  (currently always `local` — Phase C will make this per-endpoint).
+
 ### Changed
 - Default `--p2p-listen` is now `/ip4/0.0.0.0/tcp/0` (OS-assigned port)
   instead of `/ip4/0.0.0.0/tcp/9171`, so the TUI no longer collides with

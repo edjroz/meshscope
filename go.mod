@@ -5,10 +5,12 @@ go 1.25.9
 replace github.com/sourcenetwork/defradb => ../../defradb
 
 require (
+	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/ipfs/go-cid v0.6.1
 	github.com/libp2p/go-libp2p v0.48.0
+	github.com/sourcenetwork/corekv/blockstore v0.3.1
 	github.com/sourcenetwork/corelog v0.0.9
 	github.com/sourcenetwork/defradb v0.20.0
 )
@@ -52,6 +54,7 @@ require (
 	github.com/ProjectZKM/Ziren/crates/go-runtime/zkvm_runtime v0.0.0-20251001021608-1fe7b43fc4d6 // indirect
 	github.com/TBD54566975/ssi-sdk v0.0.4-alpha // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
+	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/awalterschulze/gographviz v2.0.3+incompatible // indirect
 	github.com/aws/aws-sdk-go-v2 v1.41.5 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.8 // indirect
@@ -344,7 +347,6 @@ require (
 	github.com/sourcenetwork/acp_core v0.8.1 // indirect
 	github.com/sourcenetwork/corekv v0.3.2 // indirect
 	github.com/sourcenetwork/corekv/badger v0.3.1 // indirect
-	github.com/sourcenetwork/corekv/blockstore v0.3.1 // indirect
 	github.com/sourcenetwork/corekv/chunk v0.3.1 // indirect
 	github.com/sourcenetwork/corekv/leveldb v0.3.1 // indirect
 	github.com/sourcenetwork/corekv/memory v0.3.1 // indirect
