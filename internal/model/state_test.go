@@ -5,6 +5,42 @@ import (
 	"time"
 )
 
+func TestAppendEventRingBufferDropsOldestPastCapacity(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	state := State{EventCap: 3}
+
+	for i, name := range []string{"a", "b", "c", "d", "e"} {
+		state = state.AppendEvent(EventEntry{
+			Name:    name,
+			At:      at.Add(time.Duration(i) * time.Second),
+			Summary: name + "-summary",
+		})
+	}
+
+	if got := len(state.Events); got != 3 {
+		t.Fatalf("Events len = %d, want 3 (capacity)", got)
+	}
+	want := []string{"c", "d", "e"}
+	for i, name := range want {
+		if state.Events[i].Name != name {
+			t.Errorf("Events[%d].Name = %q, want %q", i, state.Events[i].Name, name)
+		}
+	}
+}
+
+func TestAppendEventDefaultsToReasonableCap(t *testing.T) {
+	state := State{}
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+
+	for i := 0; i < DefaultEventCap+10; i++ {
+		state = state.AppendEvent(EventEntry{Name: "x", At: at})
+	}
+
+	if got := len(state.Events); got != DefaultEventCap {
+		t.Errorf("Events len = %d, want %d (default cap)", got, DefaultEventCap)
+	}
+}
+
 func TestApplySnapshotReplacesPeersAndReplicators(t *testing.T) {
 	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 	state := State{}.
