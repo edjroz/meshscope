@@ -206,3 +206,43 @@ func TestEmbeddedDisconnectForwards(t *testing.T) {
 		t.Errorf("disconnectAddrs = %v", got)
 	}
 }
+
+func TestEmbeddedDeleteReplicatorForwards(t *testing.T) {
+	p := &fakeP2P{}
+	a := NewFromP2P(p)
+	if err := a.DeleteReplicator(
+		context.Background(),
+		"12D3KooWAlice",
+		[]string{"User"},
+	); err != nil {
+		t.Fatalf("DeleteReplicator: %v", err)
+	}
+	if p.deleteRepID != "12D3KooWAlice" {
+		t.Errorf("deleteRepID = %q", p.deleteRepID)
+	}
+	if got := p.deleteRepOptions.CollectionNames; !equalStrings(got, []string{"User"}) {
+		t.Errorf("deleteRepOptions.CollectionNames = %v", got)
+	}
+}
+
+func TestEmbeddedAddP2PCollectionsForwards(t *testing.T) {
+	p := &fakeP2P{}
+	a := NewFromP2P(p)
+	if err := a.AddP2PCollections(context.Background(), []string{"User", "Post"}); err != nil {
+		t.Fatalf("AddP2PCollections: %v", err)
+	}
+	if got := p.addP2PColls; !equalStrings(got, []string{"User", "Post"}) {
+		t.Errorf("addP2PColls = %v", got)
+	}
+}
+
+func TestEmbeddedDeleteP2PCollectionsForwards(t *testing.T) {
+	p := &fakeP2P{}
+	a := NewFromP2P(p)
+	if err := a.DeleteP2PCollections(context.Background(), []string{"User"}); err != nil {
+		t.Fatalf("DeleteP2PCollections: %v", err)
+	}
+	if got := p.deleteP2PColls; !equalStrings(got, []string{"User"}) {
+		t.Errorf("deleteP2PColls = %v", got)
+	}
+}
