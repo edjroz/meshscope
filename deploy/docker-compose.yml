@@ -1,0 +1,81 @@
+name: defra-control-scale
+
+# Scale rig: 1 seed node + N workers, all running defradb.
+#
+# Usage:
+#   make scale-up                # default 5 workers
+#   make scale-up SCALE=20       # 20 workers
+#   make scale-down              # stop everything
+#   make scale-clean             # also nuke ./scale-data/
+#
+# Workers discover the seed via the in-container HTTP API and pass the
+# resulting multiaddr to `defradb start --peers`. The seed reports its
+# bridge-network IP as part of its multiaddrs, which the workers can dial
+# directly. Loopback addresses are rewritten to the `seed` service DNS name
+# as a safety net.
+
+services:
+  seed:
+    image: ${DEFRADB_IMAGE:-defra-control/defradb:dev}
+    container_name: defra-control-seed
+    command:
+      - "start"
+      - "--url=0.0.0.0:9181"
+      - "--p2paddr=/ip4/0.0.0.0/tcp/9171"
+      - "--no-keyring"
+    ports:
+      - "${SEED_HTTP_PORT:-9181}:9181"
+      - "${SEED_P2P_PORT:-9171}:9171"
+    volumes:
+      - ./scale-data/seed:/root/.defradb
+    networks:
+      - defra
+    healthcheck:
+      test: ["CMD", "/defradb", "client", "p2p", "info", "--url", "127.0.0.1:9181"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 3s
+
+  node:
+    image: ${DEFRADB_IMAGE:-defra-control/defradb:dev}
+    depends_on:
+      seed:
+        condition: service_healthy
+    entrypoint:
+      - "/bin/sh"
+      - "-c"
+    command:
+      - |
+        set -e
+        until /defradb client p2p info --url http://seed:9181 >/tmp/info.json 2>/dev/null; do
+          sleep 1
+        done
+        ADDR=$$(tr ',[]"' '\n' </tmp/info.json \
+          | grep -E '^/ip4/[^/]+/tcp/[0-9]+/p2p/' \
+          | grep -v '^/ip4/127\.0\.0\.1/' \
+          | grep -v '^/ip4/0\.0\.0\.0/' \
+          | head -n1)
+        if [ -z "$$ADDR" ]; then
+          ADDR=$$(tr ',[]"' '\n' </tmp/info.json \
+            | grep -E '^/ip4/[^/]+/tcp/[0-9]+/p2p/' \
+            | head -n1 \
+            | sed -E 's#/ip4/(0\.0\.0\.0|127\.0\.0\.1)/#/dns4/seed/#')
+        fi
+        if [ -z "$$ADDR" ]; then
+          echo "worker: could not derive seed multiaddr from /tmp/info.json" >&2
+          cat /tmp/info.json >&2
+          exit 1
+        fi
+        echo "worker dialing $$ADDR"
+        exec /defradb start \
+          --url=0.0.0.0:9181 \
+          --p2paddr=/ip4/0.0.0.0/tcp/9171 \
+          --no-keyring \
+          --peers "$$ADDR"
+    networks:
+      - defra
+
+networks:
+  defra:
+    driver: bridge
