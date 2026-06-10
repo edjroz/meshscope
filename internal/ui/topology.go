@@ -190,6 +190,21 @@ func renderMultiHub(width, height int, state model.State) string {
 		}
 		cxc := sx / float64(len(eps))
 		cyc := sy / float64(len(eps))
+		// If a peer is exclusive to a single endpoint, its centroid IS the
+		// hub position — which collides with the hub label. Nudge it toward
+		// the canvas centre along the hub→centre vector so it sits between
+		// the hub and the middle of the canvas (and only that hub draws an
+		// edge to it).
+		if len(eps) == 1 {
+			dx := float64(cx) - cxc
+			dy := float64(cy) - cyc
+			d := math.Hypot(dx, dy)
+			if d > 0 {
+				step := math.Min(d*0.5, 8.0)
+				cxc += dx / d * step
+				cyc += dy / d * step
+			}
+		}
 		members := groups[k]
 		if len(members) == 1 {
 			peerPositions[members[0]] = peerPos{members[0],
