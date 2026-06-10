@@ -20,6 +20,14 @@ func (s ReplicatorStatus) String() string {
 	}
 }
 
+const DefaultEventCap = 500
+
+type EventEntry struct {
+	Name    string
+	At      time.Time
+	Summary string
+}
+
 type PeerView struct {
 	PeerID      string
 	Multiaddr   string
@@ -45,7 +53,21 @@ type State struct {
 	Peers          map[string]PeerView
 	Replicators    map[string]ReplicatorView
 	P2PCollections []string
+	Events         []EventEntry
+	EventCap       int
 	LastSnapshotAt time.Time
+}
+
+func (s State) AppendEvent(e EventEntry) State {
+	cap := s.EventCap
+	if cap <= 0 {
+		cap = DefaultEventCap
+	}
+	s.Events = append(s.Events, e)
+	if overflow := len(s.Events) - cap; overflow > 0 {
+		s.Events = append([]EventEntry(nil), s.Events[overflow:]...)
+	}
+	return s
 }
 
 func (s State) ApplyPeerConnected(peerID, multiaddr string, at time.Time) State {
