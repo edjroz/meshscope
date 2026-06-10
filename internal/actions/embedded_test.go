@@ -151,6 +151,51 @@ func TestEmbeddedConnectPropagatesError(t *testing.T) {
 	}
 }
 
+func TestEmbeddedAddReplicatorSetsCollectionNames(t *testing.T) {
+	p := &fakeP2P{}
+	a := NewFromP2P(p)
+	err := a.AddReplicator(
+		context.Background(),
+		[]string{"/ip4/1.1.1.1/tcp/9171/p2p/abc"},
+		[]string{"User", "Post"},
+	)
+	if err != nil {
+		t.Fatalf("AddReplicator: %v", err)
+	}
+	if got := p.addRepAddrs; len(got) != 1 || got[0] != "/ip4/1.1.1.1/tcp/9171/p2p/abc" {
+		t.Errorf("addRepAddrs = %v", got)
+	}
+	want := []string{"User", "Post"}
+	if got := p.addRepOptions.CollectionNames; !equalStrings(got, want) {
+		t.Errorf("addRepOptions.CollectionNames = %v, want %v", got, want)
+	}
+}
+
+func TestEmbeddedAddReplicatorEmptyCollectionsAllowed(t *testing.T) {
+	// nil collections means "replicate everything" per DefraDB semantics;
+	// SetCollectionNames(nil) is a no-op so CollectionNames stays nil.
+	p := &fakeP2P{}
+	a := NewFromP2P(p)
+	if err := a.AddReplicator(context.Background(), []string{"/x"}, nil); err != nil {
+		t.Fatalf("AddReplicator: %v", err)
+	}
+	if got := p.addRepOptions.CollectionNames; len(got) != 0 {
+		t.Errorf("CollectionNames = %v, want empty", got)
+	}
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func TestEmbeddedDisconnectForwards(t *testing.T) {
 	p := &fakeP2P{}
 	a := NewFromP2P(p)
