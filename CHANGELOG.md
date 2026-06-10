@@ -6,11 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.0.3] - 2026-06-10
+### Added
+- `--endpoint NAME=URL` (repeatable) — render remote DefraDB nodes alongside
+  the local embedded node. Each endpoint runs its own snapshot goroutine
+  feeding the shared TUI.
+- `--endpoint-token NAME=TOKEN` — optional bearer token forwarded to a
+  remote endpoint as `Authorization: Bearer …`.
+- `internal/remote` package: HTTP-backed `snapshot.Source` plus
+  `ClassifyError` which maps `net.Error`/`syscall.ECONNREFUSED`/context
+  cancellation → `EndpointUnreachable`, defradb's 401/403 messages →
+  `EndpointUnauthorized`, and the 503 "p2p network is disabled" message →
+  `EndpointP2PDisabled`.
+- Multi-hub topology renderer with shared-peer centroids: hubs sit on a
+  regular N-gon, peers are placed at the centroid of the endpoints that
+  see them, so cross-endpoint peers visually bridge their hubs.
+- Stale endpoint detection: a periodic `StaleCheckMsg` demotes any OK
+  endpoint that has not produced a fresh snapshot in `3 × --tick`.
+- `deploy/docker-compose.worker-ports.yml` overlay and
+  `make scale-up WORKER_PORTS=true`: publishes each scaled worker's HTTP
+  API on a host port (default range `9182..9281`) and prints the resulting
+  `--endpoint` flags so the operator can paste them into the TUI.
+
 ### Changed
 - Default `--p2p-listen` is now `/ip4/0.0.0.0/tcp/0` (OS-assigned port)
   instead of `/ip4/0.0.0.0/tcp/9171`, so the TUI no longer collides with
   a sibling defradb (e.g. the docker scale rig's seed) that already owns
   the canonical 9171 on the host.
+- `SnapshotMsg` now carries an `Err` field; the UI reducer classifies any
+  error into an `EndpointStatus` (OK / Unreachable / Unauthorized /
+  P2PDisabled / Stale) and stores the message on the endpoint's
+  `LastError`.
 
 ## [0.0.1] - 2026-06-10
 ### Added
