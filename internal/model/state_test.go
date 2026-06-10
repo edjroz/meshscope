@@ -5,6 +5,20 @@ import (
 	"time"
 )
 
+func TestSetIdentityStoresPeerIDAndMultiaddrs(t *testing.T) {
+	state := State{}.SetIdentity(NodeIdentity{
+		PeerID:     "12D3KooWSelf",
+		Multiaddrs: []string{"/ip4/0.0.0.0/tcp/9171"},
+	})
+
+	if state.Identity.PeerID != "12D3KooWSelf" {
+		t.Errorf("PeerID = %q, want %q", state.Identity.PeerID, "12D3KooWSelf")
+	}
+	if got := state.Identity.Multiaddrs; len(got) != 1 || got[0] != "/ip4/0.0.0.0/tcp/9171" {
+		t.Errorf("Multiaddrs = %v, want [/ip4/0.0.0.0/tcp/9171]", got)
+	}
+}
+
 func TestAppendEventRingBufferDropsOldestPastCapacity(t *testing.T) {
 	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 	state := State{EventCap: 3}
