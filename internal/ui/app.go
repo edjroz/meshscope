@@ -26,13 +26,14 @@ const (
 var tabLabels = [...]string{"Overview", "Peers", "Replicators", "Topology", "Events"}
 
 type Model struct {
-	state  model.State
-	tab    tab
-	width  int
-	height int
+	state       model.State
+	tab         tab
+	width       int
+	height      int
+	selectedRow map[tab]int
 }
 
-func New() Model { return Model{} }
+func New() Model { return Model{selectedRow: map[tab]int{}} }
 
 func (m Model) Init() tea.Cmd { return nil }
 
@@ -56,6 +57,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tab = tabTopology
 		case "5":
 			m.tab = tabEvents
+		case "down", "j":
+			m.moveSelection(+1)
+		case "up", "k":
+			m.moveSelection(-1)
 		}
 		return m, nil
 
@@ -104,6 +109,49 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// rowCount returns the number of selectable rows in the active tab. Used
+// to clamp selectedRow as snapshots add/remove rows.
+func (m Model) rowCount(t tab) int {
+	switch t {
+	case tabPeers:
+		n := 0
+		for _, e := range m.state.Endpoints {
+			n += len(m.state.Peers[e.ID])
+		}
+		return n
+	case tabReplicators:
+		n := 0
+		for _, e := range m.state.Endpoints {
+			n += len(m.state.Replicators[e.ID])
+		}
+		return n
+	default:
+		return 0
+	}
+}
+
+// moveSelection adjusts selectedRow[m.tab] by delta within [0, rowCount).
+// Out-of-range moves are clamped, not wrapped — predictable for keyboard
+// navigation.
+func (m *Model) moveSelection(delta int) {
+	if m.selectedRow == nil {
+		m.selectedRow = map[tab]int{}
+	}
+	n := m.rowCount(m.tab)
+	if n == 0 {
+		m.selectedRow[m.tab] = 0
+		return
+	}
+	cur := m.selectedRow[m.tab] + delta
+	if cur < 0 {
+		cur = 0
+	}
+	if cur >= n {
+		cur = n - 1
+	}
+	m.selectedRow[m.tab] = cur
+}
+
 var (
 	tabActiveStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12")).Underline(true)
 	tabInactiveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
@@ -146,9 +194,9 @@ func (m Model) View() string {
 	case tabOverview:
 		b.WriteString(viewOverview(m.state, width))
 	case tabPeers:
-		b.WriteString(viewPeers(m.state))
+		b.WriteString(viewPeers(m.state, m.selectedRow[tabPeers]))
 	case tabReplicators:
-		b.WriteString(viewReplicators(m.state))
+		b.WriteString(viewReplicators(m.state, m.selectedRow[tabReplicators]))
 	case tabTopology:
 		b.WriteString(RenderTopology(width, bodyHeight, m.state))
 	case tabEvents:
@@ -185,39 +233,53 @@ func viewOverview(s model.State, width int) string {
 	return b.String()
 }
 
-func viewPeers(s model.State) string {
+func viewPeers(s model.State, selected int) string {
 	if s.PeerCount() == 0 {
 		return dimStyle.Render("(no peers connected)\n")
 	}
 	var b strings.Builder
+	rowIdx := 0
 	for _, e := range s.Endpoints {
 		peers := s.Peers[e.ID]
 		if len(peers) == 0 {
 			continue
 		}
 		fmt.Fprintf(&b, "== %s (%d) ==\n", e.Label, len(peers))
-		fmt.Fprintln(&b, "PeerID                                  Multiaddr                              ConnectedAt")
+		fmt.Fprintln(&b, "  PeerID                                  Multiaddr                              ConnectedAt")
 		for _, id := range sortedPeerIDs(peers) {
 			p := peers[id]
-			fmt.Fprintf(&b, "%-40s%-40s%s\n", shortPeer(p.PeerID), p.Multiaddr, p.ConnectedAt.Format("15:04:05"))
+			fmt.Fprintf(&b, "%s%-40s%-40s%s\n",
+				rowMarker(rowIdx, selected),
+				shortPeer(p.PeerID), p.Multiaddr, p.ConnectedAt.Format("15:04:05"))
+			rowIdx++
 		}
 		fmt.Fprintln(&b)
 	}
 	return b.String()
 }
 
-func viewReplicators(s model.State) string {
+// rowMarker returns "▶ " for the currently-selected row and "  " otherwise.
+// Two-cell width keeps column alignment intact.
+func rowMarker(row, selected int) string {
+	if row == selected {
+		return "▶ "
+	}
+	return "  "
+}
+
+func viewReplicators(s model.State, selected int) string {
 	if s.ReplicatorCount() == 0 {
 		return dimStyle.Render("(no replicators configured)\n")
 	}
 	var b strings.Builder
+	rowIdx := 0
 	for _, e := range s.Endpoints {
 		reps := s.Replicators[e.ID]
 		if len(reps) == 0 {
 			continue
 		}
 		fmt.Fprintf(&b, "== %s (%d) ==\n", e.Label, len(reps))
-		fmt.Fprintln(&b, "Target                                  Status    Collections")
+		fmt.Fprintln(&b, "  Target                                  Status    Collections")
 		ids := make([]string, 0, len(reps))
 		for id := range reps {
 			ids = append(ids, id)
@@ -225,7 +287,10 @@ func viewReplicators(s model.State) string {
 		sort.Strings(ids)
 		for _, id := range ids {
 			r := reps[id]
-			fmt.Fprintf(&b, "%-40s%-10s%s\n", shortPeer(r.PeerID), r.Status.String(), strings.Join(r.Collections, ","))
+			fmt.Fprintf(&b, "%s%-40s%-10s%s\n",
+				rowMarker(rowIdx, selected),
+				shortPeer(r.PeerID), r.Status.String(), strings.Join(r.Collections, ","))
+			rowIdx++
 		}
 		fmt.Fprintln(&b)
 	}
