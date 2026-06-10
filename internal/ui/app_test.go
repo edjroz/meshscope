@@ -157,6 +157,70 @@ func (netErrStub) Error() string   { return "stub network failure" }
 func (netErrStub) Timeout() bool   { return false }
 func (netErrStub) Temporary() bool { return true }
 
+func TestUpdateStaleTickDowngradesOldEndpoint(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	tick := 2 * time.Second
+
+	m := New().WithTick(tick)
+	// Send a clean snapshot at t=at
+	next, _ := m.Update(snapshot.SnapshotMsg{
+		Endpoint: model.EndpointID("seed"),
+		Snap:     model.Snapshot{At: at},
+	})
+	m = next.(Model)
+	// Inject a clock 7s later → 3.5 * tick has passed.
+	m = m.withClock(func() time.Time { return at.Add(7 * time.Second) })
+
+	next, _ = m.Update(StaleCheckMsg{})
+	m = next.(Model)
+
+	if got := m.state.Endpoint(model.EndpointID("seed")).Status; got != model.EndpointStale {
+		t.Errorf("after StaleCheckMsg status = %v, want EndpointStale", got)
+	}
+}
+
+func TestUpdateStaleTickLeavesFreshEndpointAlone(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	tick := 2 * time.Second
+
+	m := New().WithTick(tick)
+	next, _ := m.Update(snapshot.SnapshotMsg{
+		Endpoint: model.EndpointID("seed"),
+		Snap:     model.Snapshot{At: at},
+	})
+	m = next.(Model)
+	// Only 1 tick has passed.
+	m = m.withClock(func() time.Time { return at.Add(2 * time.Second) })
+
+	next, _ = m.Update(StaleCheckMsg{})
+	m = next.(Model)
+	if got := m.state.Endpoint(model.EndpointID("seed")).Status; got != model.EndpointOK {
+		t.Errorf("fresh endpoint status = %v, want EndpointOK", got)
+	}
+}
+
+func TestUpdateStaleTickIgnoresAlreadyUnreachable(t *testing.T) {
+	// A stale check must not promote an Unreachable endpoint to Stale
+	// (Unreachable is a stronger signal — we know it's broken, not just slow).
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	tick := 2 * time.Second
+
+	m := New().WithTick(tick)
+	next, _ := m.Update(snapshot.SnapshotMsg{
+		Endpoint: model.EndpointID("seed"),
+		Snap:     model.Snapshot{At: at},
+		Err:      &netErrStub{},
+	})
+	m = next.(Model)
+	m = m.withClock(func() time.Time { return at.Add(7 * time.Second) })
+
+	next, _ = m.Update(StaleCheckMsg{})
+	m = next.(Model)
+	if got := m.state.Endpoint(model.EndpointID("seed")).Status; got != model.EndpointUnreachable {
+		t.Errorf("Unreachable endpoint should stay Unreachable, got %v", got)
+	}
+}
+
 func TestViewIncludesAllTabLabels(t *testing.T) {
 	m := New()
 	m.width, m.height = 100, 30
