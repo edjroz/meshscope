@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	tea "github.com/charmbracelet/bubbletea"
@@ -26,16 +27,54 @@ const (
 
 var tabLabels = [...]string{"Overview", "Peers", "Replicators", "Topology", "Events"}
 
+// StaleCheckMsg is the periodic message the Model schedules to scan
+// endpoints and demote any that have missed too many snapshots.
+type StaleCheckMsg struct{}
+
+// defaultTick is what the Model assumes for stale-detection if WithTick is
+// not called. Kept in sync with main.go's --tick default.
+const defaultTick = 2 * time.Second
+
 type Model struct {
 	state  model.State
 	tab    tab
 	width  int
 	height int
+
+	tick  time.Duration   // snapshot interval; we mark stale at 3*tick
+	now   func() time.Time // injectable clock for tests
 }
 
-func New() Model { return Model{} }
+func New() Model {
+	return Model{
+		tick: defaultTick,
+		now:  time.Now,
+	}
+}
 
-func (m Model) Init() tea.Cmd { return nil }
+// WithTick returns a copy of the Model configured with the given snapshot
+// interval — used to scale the stale threshold (3*tick).
+func (m Model) WithTick(d time.Duration) Model {
+	m.tick = d
+	return m
+}
+
+// withClock is a test-only knob to inject a deterministic clock.
+func (m Model) withClock(now func() time.Time) Model {
+	m.now = now
+	return m
+}
+
+func (m Model) Init() tea.Cmd {
+	return scheduleStaleCheck(m.tick)
+}
+
+func scheduleStaleCheck(tick time.Duration) tea.Cmd {
+	if tick <= 0 {
+		tick = defaultTick
+	}
+	return tea.Tick(tick, func(time.Time) tea.Msg { return StaleCheckMsg{} })
+}
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -109,6 +148,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		})
 		return m, nil
 
+	case StaleCheckMsg:
+		m.state = applyStaleCheck(m.state, m.now(), m.tick)
+		return m, scheduleStaleCheck(m.tick)
+
 	case events.ReplicationFailureMsg:
 		m.state = m.state.AppendEvent(model.EventEntry{
 			Name: "replicator-failure", At: msg.At,
@@ -117,6 +160,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m, nil
+}
+
+// applyStaleCheck downgrades any endpoint that is currently OK and whose
+// LastSnapshotAt is older than 3*tick to EndpointStale. Endpoints in
+// non-OK states (Unreachable / Unauthorized / P2PDisabled) are left alone:
+// those are stronger signals than "stale" and shouldn't be overridden by
+// the timer. An endpoint that has never produced a snapshot (zero time)
+// also stays put — it just hasn't been polled yet.
+func applyStaleCheck(s model.State, now time.Time, tick time.Duration) model.State {
+	threshold := 3 * tick
+	for _, e := range s.Endpoints {
+		if e.Status != model.EndpointOK {
+			continue
+		}
+		if e.LastSnapshotAt.IsZero() {
+			continue
+		}
+		if now.Sub(e.LastSnapshotAt) >= threshold {
+			s = s.SetEndpointStatus(e.ID, model.EndpointStale, "no snapshot in 3 ticks")
+		}
+	}
+	return s
 }
 
 var (
