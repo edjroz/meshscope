@@ -221,6 +221,36 @@ func TestUpdateStaleTickIgnoresAlreadyUnreachable(t *testing.T) {
 	}
 }
 
+func TestOverviewShowsAgeAndHighlightsStale(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	m := New().WithTick(2 * time.Second)
+	// Register two endpoints with snapshots at different times.
+	next, _ := m.Update(snapshot.SnapshotMsg{
+		Endpoint: model.LocalEndpoint,
+		Snap:     model.Snapshot{At: at},
+	})
+	m = next.(Model)
+	next, _ = m.Update(snapshot.SnapshotMsg{
+		Endpoint: model.EndpointID("seed"),
+		Snap:     model.Snapshot{At: at},
+	})
+	m = next.(Model)
+	// Mark seed as stale via the clock + stale tick.
+	m = m.withClock(func() time.Time { return at.Add(7 * time.Second) })
+	next, _ = m.Update(StaleCheckMsg{})
+	m = next.(Model)
+	m.width, m.height = 120, 30
+
+	out := m.View()
+	if !strings.Contains(out, "stale") {
+		t.Errorf("Overview should mark stale endpoint, got:\n%s", out)
+	}
+	// Age column should appear.
+	if !strings.Contains(out, "age") {
+		t.Errorf("Overview should include an age column, got:\n%s", out)
+	}
+}
+
 func TestViewIncludesAllTabLabels(t *testing.T) {
 	m := New()
 	m.width, m.height = 100, 30
