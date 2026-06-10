@@ -21,9 +21,10 @@ const (
 	tabReplicators
 	tabTopology
 	tabEvents
+	tabCollections
 )
 
-var tabLabels = [...]string{"Overview", "Peers", "Replicators", "Topology", "Events"}
+var tabLabels = [...]string{"Overview", "Peers", "Replicators", "Topology", "Events", "Collections"}
 
 type Model struct {
 	state       model.State
@@ -57,6 +58,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tab = tabTopology
 		case "5":
 			m.tab = tabEvents
+		case "6":
+			m.tab = tabCollections
 		case "down", "j":
 			m.moveSelection(+1)
 		case "up", "k":
@@ -125,6 +128,8 @@ func (m Model) rowCount(t tab) int {
 			n += len(m.state.Replicators[e.ID])
 		}
 		return n
+	case tabCollections:
+		return len(m.state.P2PCollections[model.LocalEndpoint])
 	default:
 		return 0
 	}
@@ -201,10 +206,12 @@ func (m Model) View() string {
 		b.WriteString(RenderTopology(width, bodyHeight, m.state))
 	case tabEvents:
 		b.WriteString(viewEvents(m.state, bodyHeight))
+	case tabCollections:
+		b.WriteString(viewCollections(m.state, m.selectedRow[tabCollections]))
 	}
 
 	b.WriteString("\n")
-	b.WriteString(dimStyle.Render("q quit · r refresh · 1-5 switch tab"))
+	b.WriteString(dimStyle.Render("q quit · 1-6 tab · ↑/↓ select · c connect · d disconnect · a add · s subscribe · u unsubscribe"))
 	return b.String()
 }
 
@@ -293,6 +300,19 @@ func viewReplicators(s model.State, selected int) string {
 			rowIdx++
 		}
 		fmt.Fprintln(&b)
+	}
+	return b.String()
+}
+
+func viewCollections(s model.State, selected int) string {
+	cols := s.P2PCollections[model.LocalEndpoint]
+	if len(cols) == 0 {
+		return dimStyle.Render("(empty)\n")
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "== local (%d) ==\n", len(cols))
+	for i, c := range cols {
+		fmt.Fprintf(&b, "%s%s\n", rowMarker(i, selected), c)
 	}
 	return b.String()
 }
