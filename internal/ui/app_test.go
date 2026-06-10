@@ -10,6 +10,7 @@ import (
 
 	"github.com/edjroz/defra-control/internal/events"
 	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/defra-control/internal/snapshot"
 )
 
 func TestNewModelDefaultsToOverviewTab(t *testing.T) {
@@ -75,7 +76,7 @@ func TestUpdateSnapshotMsgReplacesState(t *testing.T) {
 		At:    at.Add(time.Second),
 		Peers: []model.PeerView{{PeerID: "fresh", Multiaddr: "/ip4/1.1.1.1/tcp/9171", ConnectedAt: at}},
 	}
-	next, _ = m.Update(SnapshotMsg{Snap: snap, Identity: model.NodeIdentity{PeerID: "self"}})
+	next, _ = m.Update(snapshot.SnapshotMsg{Snap: snap, Identity: model.NodeIdentity{PeerID: "self"}})
 
 	state := next.(Model).state
 	if _, ok := state.Peers["stale"]; ok {
