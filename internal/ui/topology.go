@@ -109,14 +109,6 @@ func placeLabel(grid [][]rune, x, y int, label string) {
 		return
 	}
 	row := grid[y]
-	for i, r := range label {
-		col := x + i
-		if col < 0 || col >= len(row) {
-			continue
-		}
-		_ = r
-	}
-	// second loop with actual rune iteration so multi-byte labels still map 1:1
 	col := x
 	for _, r := range label {
 		if col >= 0 && col < len(row) {
