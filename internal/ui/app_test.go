@@ -105,6 +105,59 @@ func TestViewIncludesAllTabLabels(t *testing.T) {
 	}
 }
 
+func TestUpdateDownKeyMovesSelectionOnPeersTab(t *testing.T) {
+	m := New()
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	// Seed three peers on the local endpoint.
+	snap := model.Snapshot{
+		At: at,
+		Peers: []model.PeerView{
+			{PeerID: "alice", ConnectedAt: at},
+			{PeerID: "bob", ConnectedAt: at},
+			{PeerID: "carol", ConnectedAt: at},
+		},
+	}
+	next, _ := m.Update(snapshot.SnapshotMsg{Endpoint: model.LocalEndpoint, Snap: snap})
+	m = next.(Model)
+	// Move to peers tab.
+	next, _ = m.Update(keyMsg("2"))
+	m = next.(Model)
+	if got := m.selectedRow[tabPeers]; got != 0 {
+		t.Errorf("initial selectedRow[peers] = %d, want 0", got)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = next.(Model)
+	if got := m.selectedRow[tabPeers]; got != 1 {
+		t.Errorf("after KeyDown selectedRow[peers] = %d, want 1", got)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m = next.(Model)
+	if got := m.selectedRow[tabPeers]; got != 0 {
+		t.Errorf("after KeyUp selectedRow[peers] = %d, want 0", got)
+	}
+}
+
+func TestSelectionRendersArrowMarker(t *testing.T) {
+	m := New()
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	snap := model.Snapshot{
+		At: at,
+		Peers: []model.PeerView{
+			{PeerID: "alice", ConnectedAt: at},
+			{PeerID: "bob", ConnectedAt: at},
+		},
+	}
+	next, _ := m.Update(snapshot.SnapshotMsg{Endpoint: model.LocalEndpoint, Snap: snap})
+	m = next.(Model)
+	next, _ = m.Update(keyMsg("2"))
+	m = next.(Model)
+	m.width, m.height = 120, 30
+	out := m.View()
+	if !strings.Contains(out, "▶ ") {
+		t.Errorf("View() missing ▶ selection marker; got:\n%s", out)
+	}
+}
+
 func keyMsg(k string) tea.KeyMsg {
 	switch k {
 	case "q":
