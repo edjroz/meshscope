@@ -185,11 +185,26 @@ func applyStaleCheck(s model.State, now time.Time, tick time.Duration) model.Sta
 }
 
 var (
-	tabActiveStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12")).Underline(true)
-	tabInactiveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
-	headerStyle      = lipgloss.NewStyle().Bold(true)
-	dimStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	tabActiveStyle     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12")).Underline(true)
+	tabInactiveStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	headerStyle        = lipgloss.NewStyle().Bold(true)
+	dimStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	staleEndpointStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
+	badEndpointStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
 )
+
+func formatAge(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	}
+	return fmt.Sprintf("%dh", int(d.Hours()))
+}
 
 func (m Model) View() string {
 	var b strings.Builder
@@ -224,7 +239,7 @@ func (m Model) View() string {
 
 	switch m.tab {
 	case tabOverview:
-		b.WriteString(viewOverview(m.state, width))
+		b.WriteString(viewOverviewAt(m.state, width, m.now()))
 	case tabPeers:
 		b.WriteString(viewPeers(m.state))
 	case tabReplicators:
@@ -240,17 +255,33 @@ func (m Model) View() string {
 	return b.String()
 }
 
-func viewOverview(s model.State, width int) string {
+// viewOverviewAt renders the Overview tab. It takes an explicit clock so
+// the "age" column is deterministic when called from tests; the production
+// View path passes m.now (which is time.Now by default).
+func viewOverviewAt(s model.State, width int, now time.Time) string {
 	var b strings.Builder
 	if len(s.Endpoints) == 0 {
 		return dimStyle.Render("(no endpoints registered)\n")
 	}
-	fmt.Fprintln(&b, "endpoint     status        peers  reps  identity")
+	fmt.Fprintln(&b, "endpoint     status        peers  reps  age      identity")
 	for _, e := range s.Endpoints {
 		peers := len(s.Peers[e.ID])
 		reps := len(s.Replicators[e.ID])
-		fmt.Fprintf(&b, "%-12s %-13s %-6d %-5d %s\n",
-			e.Label, e.Status.String(), peers, reps, shortPeer(e.Identity.PeerID))
+		age := "-"
+		if !e.LastSnapshotAt.IsZero() {
+			age = formatAge(now.Sub(e.LastSnapshotAt))
+		}
+		row := fmt.Sprintf("%-12s %-13s %-6d %-5d %-8s %s",
+			e.Label, e.Status.String(), peers, reps, age, shortPeer(e.Identity.PeerID))
+		switch e.Status {
+		case model.EndpointStale:
+			b.WriteString(staleEndpointStyle.Render(row))
+		case model.EndpointUnreachable, model.EndpointUnauthorized, model.EndpointP2PDisabled:
+			b.WriteString(badEndpointStyle.Render(row))
+		default:
+			b.WriteString(row)
+		}
+		b.WriteString("\n")
 	}
 
 	if local := s.Endpoint(model.LocalEndpoint); local != nil {
