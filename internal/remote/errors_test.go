@@ -53,37 +53,43 @@ func TestClassifyErrorSyscallConnRefused(t *testing.T) {
 	}
 }
 
-func TestClassifyErrorUnauthorized401(t *testing.T) {
-	got := classifyForStatus(t, http.StatusUnauthorized)
+// defradb's http client unmarshals {"error":"..."} bodies into a plain error
+// whose .Error() is just the message text — the status code is lost. So our
+// classifier matches on the substrings defradb's server actually emits:
+//   - 401/403 ⇒ "not authorized to perform operation" / "missing permission"
+//   - 503     ⇒ "p2p network is disabled"
+
+func TestClassifyErrorUnauthorizedFromNotAuthorizedMessage(t *testing.T) {
+	got := classifyForBody(t, http.StatusUnauthorized, `not authorized to perform operation`)
 	if got != model.EndpointUnauthorized {
-		t.Fatalf("401 => %v, want EndpointUnauthorized", got)
+		t.Fatalf("'not authorized' => %v, want EndpointUnauthorized", got)
 	}
 }
 
-func TestClassifyErrorForbidden403(t *testing.T) {
-	got := classifyForStatus(t, http.StatusForbidden)
+func TestClassifyErrorUnauthorizedFromMissingPermissionMessage(t *testing.T) {
+	got := classifyForBody(t, http.StatusForbidden, `missing permission`)
 	if got != model.EndpointUnauthorized {
-		t.Fatalf("403 => %v, want EndpointUnauthorized", got)
+		t.Fatalf("'missing permission' => %v, want EndpointUnauthorized", got)
 	}
 }
 
-func TestClassifyErrorP2PDisabled503(t *testing.T) {
-	got := classifyForStatus(t, http.StatusServiceUnavailable)
+func TestClassifyErrorP2PDisabledFromMessage(t *testing.T) {
+	got := classifyForBody(t, http.StatusServiceUnavailable, `p2p network is disabled`)
 	if got != model.EndpointP2PDisabled {
-		t.Fatalf("503 => %v, want EndpointP2PDisabled", got)
+		t.Fatalf("'p2p disabled' => %v, want EndpointP2PDisabled", got)
 	}
 }
 
-// classifyForStatus drives a request through the defra http client against a
+// classifyForBody drives a request through the defra http client against a
 // fake server that returns a canned status code with the expected error JSON
 // envelope, then runs ClassifyError on the resulting error.
-func classifyForStatus(t *testing.T, status int) model.EndpointStatus {
+func classifyForBody(t *testing.T, status int, msg string) model.EndpointStatus {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		// defra http client expects {"error": "..."} bodies on non-2xx
-		fmt.Fprintf(w, `{"error":"forced status %d"}`, status)
+		fmt.Fprintf(w, `{"error":%q}`, msg)
 	}))
 	t.Cleanup(srv.Close)
 
