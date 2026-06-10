@@ -31,13 +31,14 @@ func RenderTopology(width, height int, state model.State) string {
 func renderVertical(width int, state model.State) string {
 	var b strings.Builder
 	b.WriteString("self: ")
-	b.WriteString(truncate(shortPeer(state.Identity.PeerID), width-6))
+	b.WriteString(truncate(shortPeer(state.LocalIdentity().PeerID), width-6))
 	b.WriteString("\n")
-	if len(state.Peers) == 0 {
+	peers := state.Peers[model.LocalEndpoint]
+	if len(peers) == 0 {
 		b.WriteString("(no peers connected)\n")
 		return b.String()
 	}
-	for _, id := range sortedPeerIDs(state.Peers) {
+	for _, id := range sortedPeerIDs(peers) {
 		b.WriteString(truncate("  ↔ "+shortPeer(id), width))
 		b.WriteString("\n")
 	}
@@ -51,9 +52,9 @@ func renderStar(width, height int, state model.State) string {
 	grid := newGrid(width, height)
 
 	cx, cy := width/2, height/2
-	selfLbl := "◆ " + shortPeer(state.Identity.PeerID)
+	selfLbl := "◆ " + shortPeer(state.LocalIdentity().PeerID)
 
-	peers := sortedPeerIDs(state.Peers)
+	peers := sortedPeerIDs(state.Peers[model.LocalEndpoint])
 	if len(peers) == 0 {
 		empty := "(no peers connected)"
 		placeLabel(grid, cx-visibleLen(empty)/2, cy-1, empty)

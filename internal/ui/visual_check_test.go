@@ -12,7 +12,7 @@ import (
 
 func TestVisualCheckTopology(t *testing.T) {
 	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
-	state := model.State{}.SetIdentity(model.NodeIdentity{
+	state := model.State{}.SetIdentity(model.LocalEndpoint, model.NodeIdentity{
 		PeerID: "12D3KooWSelfXXXXXXXXXXXXXXXXXXXXXX",
 	})
 	peers := []string{"alice12345678", "bob12345678", "carol1234567", "dave12345678", "eve123456789",

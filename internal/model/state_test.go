@@ -6,15 +6,16 @@ import (
 )
 
 func TestSetIdentityStoresPeerIDAndMultiaddrs(t *testing.T) {
-	state := State{}.SetIdentity(NodeIdentity{
+	state := State{}.SetIdentity(LocalEndpoint, NodeIdentity{
 		PeerID:     "12D3KooWSelf",
 		Multiaddrs: []string{"/ip4/0.0.0.0/tcp/9171"},
 	})
 
-	if state.Identity.PeerID != "12D3KooWSelf" {
-		t.Errorf("PeerID = %q, want %q", state.Identity.PeerID, "12D3KooWSelf")
+	id := state.LocalIdentity()
+	if id.PeerID != "12D3KooWSelf" {
+		t.Errorf("PeerID = %q, want %q", id.PeerID, "12D3KooWSelf")
 	}
-	if got := state.Identity.Multiaddrs; len(got) != 1 || got[0] != "/ip4/0.0.0.0/tcp/9171" {
+	if got := id.Multiaddrs; len(got) != 1 || got[0] != "/ip4/0.0.0.0/tcp/9171" {
 		t.Errorf("Multiaddrs = %v, want [/ip4/0.0.0.0/tcp/9171]", got)
 	}
 }
@@ -71,25 +72,25 @@ func TestApplySnapshotReplacesPeersAndReplicators(t *testing.T) {
 		P2PCollections: []string{"User", "Post"},
 	}
 
-	state = state.ApplySnapshot(snap)
+	state = state.ApplySnapshot(LocalEndpoint, snap)
 
-	if _, ok := state.Peers["stale-peer"]; ok {
+	if _, ok := state.Peers[LocalEndpoint]["stale-peer"]; ok {
 		t.Errorf("stale peer should have been removed by snapshot")
 	}
-	if _, ok := state.Peers["fresh-peer"]; !ok {
+	if _, ok := state.Peers[LocalEndpoint]["fresh-peer"]; !ok {
 		t.Errorf("fresh peer missing after snapshot")
 	}
-	if got := len(state.Replicators); got != 1 {
+	if got := len(state.Replicators[LocalEndpoint]); got != 1 {
 		t.Errorf("Replicators len = %d, want 1", got)
 	}
-	if got := state.Replicators["fresh-peer"].Status; got != ReplicatorActive {
+	if got := state.Replicators[LocalEndpoint]["fresh-peer"].Status; got != ReplicatorActive {
 		t.Errorf("Status = %v, want ReplicatorActive", got)
 	}
-	if got := state.P2PCollections; len(got) != 2 || got[0] != "User" || got[1] != "Post" {
+	if got := state.P2PCollections[LocalEndpoint]; len(got) != 2 || got[0] != "User" || got[1] != "Post" {
 		t.Errorf("P2PCollections = %v, want [User Post]", got)
 	}
-	if !state.LastSnapshotAt.Equal(at.Add(time.Second)) {
-		t.Errorf("LastSnapshotAt = %v, want %v", state.LastSnapshotAt, at.Add(time.Second))
+	if e := state.Endpoint(LocalEndpoint); e == nil || !e.LastSnapshotAt.Equal(at.Add(time.Second)) {
+		t.Errorf("LastSnapshotAt = %v, want %v", e.LastSnapshotAt, at.Add(time.Second))
 	}
 }
 
@@ -99,7 +100,7 @@ func TestApplyPeerDisconnectedRemovesPeer(t *testing.T) {
 
 	state = state.ApplyPeerDisconnected("12D3KooWPeerA", at.Add(time.Second))
 
-	if _, ok := state.Peers["12D3KooWPeerA"]; ok {
+	if _, ok := state.Peers[LocalEndpoint]["12D3KooWPeerA"]; ok {
 		t.Fatalf("peer 12D3KooWPeerA should have been removed")
 	}
 }
@@ -109,8 +110,8 @@ func TestApplyPeerDisconnectedUnknownPeerIsNoop(t *testing.T) {
 
 	state := State{}.ApplyPeerDisconnected("12D3KooWNobody", at)
 
-	if len(state.Peers) != 0 {
-		t.Fatalf("Peers len = %d, want 0", len(state.Peers))
+	if len(state.Peers[LocalEndpoint]) != 0 {
+		t.Fatalf("Peers len = %d, want 0", len(state.Peers[LocalEndpoint]))
 	}
 }
 
@@ -120,10 +121,10 @@ func TestApplyPeerConnectedAddsPeer(t *testing.T) {
 
 	state = state.ApplyPeerConnected("12D3KooWPeerA", "/ip4/1.2.3.4/tcp/9171", at)
 
-	if got := len(state.Peers); got != 1 {
+	if got := len(state.Peers[LocalEndpoint]); got != 1 {
 		t.Fatalf("Peers len = %d, want 1", got)
 	}
-	p, ok := state.Peers["12D3KooWPeerA"]
+	p, ok := state.Peers[LocalEndpoint]["12D3KooWPeerA"]
 	if !ok {
 		t.Fatalf("peer 12D3KooWPeerA not present")
 	}

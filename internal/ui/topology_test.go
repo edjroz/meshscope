@@ -10,7 +10,7 @@ import (
 
 func mkState(peerIDs ...string) model.State {
 	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
-	s := model.State{}.SetIdentity(model.NodeIdentity{
+	s := model.State{}.SetIdentity(model.LocalEndpoint, model.NodeIdentity{
 		PeerID:     "12D3KooWSelfXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
 		Multiaddrs: []string{"/ip4/0.0.0.0/tcp/9171"},
 	})

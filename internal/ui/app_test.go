@@ -60,7 +60,7 @@ func TestUpdatePeerJoinedMsgAddsPeerToState(t *testing.T) {
 	next, _ := m.Update(events.PeerJoinedMsg{PeerID: "alice", Topic: "User", At: at})
 
 	state := next.(Model).state
-	if _, ok := state.Peers["alice"]; !ok {
+	if _, ok := state.Peers[model.LocalEndpoint]["alice"]; !ok {
 		t.Errorf("peer alice missing from state after PeerJoinedMsg")
 	}
 }
@@ -76,17 +76,21 @@ func TestUpdateSnapshotMsgReplacesState(t *testing.T) {
 		At:    at.Add(time.Second),
 		Peers: []model.PeerView{{PeerID: "fresh", Multiaddr: "/ip4/1.1.1.1/tcp/9171", ConnectedAt: at}},
 	}
-	next, _ = m.Update(snapshot.SnapshotMsg{Snap: snap, Identity: model.NodeIdentity{PeerID: "self"}})
+	next, _ = m.Update(snapshot.SnapshotMsg{
+		Endpoint: model.LocalEndpoint,
+		Snap:     snap,
+		Identity: model.NodeIdentity{PeerID: "self"},
+	})
 
 	state := next.(Model).state
-	if _, ok := state.Peers["stale"]; ok {
+	if _, ok := state.Peers[model.LocalEndpoint]["stale"]; ok {
 		t.Errorf("stale peer should have been evicted by snapshot")
 	}
-	if _, ok := state.Peers["fresh"]; !ok {
+	if _, ok := state.Peers[model.LocalEndpoint]["fresh"]; !ok {
 		t.Errorf("fresh peer missing after snapshot")
 	}
-	if state.Identity.PeerID != "self" {
-		t.Errorf("Identity not updated: %v", state.Identity)
+	if state.LocalIdentity().PeerID != "self" {
+		t.Errorf("Identity not updated: %v", state.LocalIdentity())
 	}
 }
 

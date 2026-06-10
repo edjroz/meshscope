@@ -16,6 +16,7 @@ import (
 	"github.com/sourcenetwork/corelog"
 
 	"github.com/edjroz/defra-control/internal/events"
+	"github.com/edjroz/defra-control/internal/model"
 	embed "github.com/edjroz/defra-control/internal/node"
 	"github.com/edjroz/defra-control/internal/snapshot"
 	"github.com/edjroz/defra-control/internal/ui"
@@ -94,7 +95,7 @@ func main() {
 
 	go func() {
 		// initial snapshot so the UI has something to paint immediately
-		p.Send(snapshot.Collect(ctx, e, time.Now()))
+		p.Send(snapshot.Collect(ctx, model.LocalEndpoint, e, time.Now()))
 		t := time.NewTicker(*tick)
 		defer t.Stop()
 		for {
@@ -102,7 +103,7 @@ func main() {
 			case <-ctx.Done():
 				return
 			case now := <-t.C:
-				p.Send(snapshot.Collect(ctx, e, now))
+				p.Send(snapshot.Collect(ctx, model.LocalEndpoint, e, now))
 			}
 		}
 	}()

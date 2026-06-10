@@ -24,13 +24,14 @@ type Source interface {
 }
 
 type SnapshotMsg struct {
+	Endpoint model.EndpointID
 	Snap     model.Snapshot
 	Identity model.NodeIdentity
 	Err      error
 }
 
-func Collect(ctx context.Context, src Source, at time.Time) SnapshotMsg {
-	msg := SnapshotMsg{Snap: model.Snapshot{At: at}}
+func Collect(ctx context.Context, endpoint model.EndpointID, src Source, at time.Time) SnapshotMsg {
+	msg := SnapshotMsg{Endpoint: endpoint, Snap: model.Snapshot{At: at}}
 	var errs []error
 
 	if pi, err := src.PeerInfo(ctx); err != nil {

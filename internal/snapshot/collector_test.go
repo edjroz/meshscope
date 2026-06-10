@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/sourcenetwork/defradb/client"
+
+	"github.com/edjroz/defra-control/internal/model"
 )
 
 type fakeSource struct {
@@ -48,7 +50,7 @@ func TestCollectAggregatesAllSources(t *testing.T) {
 		p2pCollections: []string{"User", "Post"},
 	}
 
-	msg := Collect(context.Background(), src, at)
+	msg := Collect(context.Background(), model.LocalEndpoint, src, at)
 
 	if msg.Err != nil {
 		t.Fatalf("Err = %v, want nil", msg.Err)
@@ -74,6 +76,9 @@ func TestCollectAggregatesAllSources(t *testing.T) {
 	if msg.Identity.PeerID != "self" {
 		t.Errorf("Identity.PeerID = %q, want self", msg.Identity.PeerID)
 	}
+	if msg.Endpoint != model.LocalEndpoint {
+		t.Errorf("Endpoint = %q, want %q", msg.Endpoint, model.LocalEndpoint)
+	}
 }
 
 func TestCollectReportsSourceErrorButReturnsPartialSnapshot(t *testing.T) {
@@ -87,7 +92,7 @@ func TestCollectReportsSourceErrorButReturnsPartialSnapshot(t *testing.T) {
 		p2pCollections: []string{"User"},
 	}
 
-	msg := Collect(context.Background(), src, at)
+	msg := Collect(context.Background(), model.LocalEndpoint, src, at)
 
 	if !errors.Is(msg.Err, boom) {
 		t.Errorf("Err = %v, want it to wrap %v", msg.Err, boom)

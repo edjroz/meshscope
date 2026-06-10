@@ -60,7 +60,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case snapshot.SnapshotMsg:
-		m.state = m.state.ApplySnapshot(msg.Snap).SetIdentity(msg.Identity)
+		m.state = m.state.ApplySnapshot(msg.Endpoint, msg.Snap)
+		if msg.Identity.PeerID != "" {
+			m.state = m.state.SetIdentity(msg.Endpoint, msg.Identity)
+		}
 		return m, nil
 
 	case events.PeerJoinedMsg:
@@ -113,9 +116,9 @@ func (m Model) View() string {
 
 	b.WriteString(headerStyle.Render("defra-control"))
 	b.WriteString("  ")
-	b.WriteString(dimStyle.Render("PeerID: " + shortPeer(m.state.Identity.PeerID)))
+	b.WriteString(dimStyle.Render("PeerID: " + shortPeer(m.state.LocalIdentity().PeerID)))
 	b.WriteString("  ")
-	b.WriteString(dimStyle.Render(fmt.Sprintf("peers %d  reps %d", len(m.state.Peers), len(m.state.Replicators))))
+	b.WriteString(dimStyle.Render(fmt.Sprintf("peers %d  reps %d", m.state.PeerCount(), m.state.ReplicatorCount())))
 	b.WriteString("\n")
 
 	for i, label := range tabLabels {
@@ -159,44 +162,72 @@ func (m Model) View() string {
 
 func viewOverview(s model.State, width int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "PeerID:     %s\n", s.Identity.PeerID)
-	fmt.Fprintf(&b, "Listening:  %s\n", strings.Join(s.Identity.Multiaddrs, ", "))
-	fmt.Fprintf(&b, "Peers:      %d\n", len(s.Peers))
-	fmt.Fprintf(&b, "Replicators:%d\n", len(s.Replicators))
-	fmt.Fprintf(&b, "P2P collections: %s\n", strings.Join(s.P2PCollections, ", "))
-	if !s.LastSnapshotAt.IsZero() {
-		fmt.Fprintf(&b, "Last snapshot: %s\n", s.LastSnapshotAt.Format("15:04:05"))
+	if len(s.Endpoints) == 0 {
+		return dimStyle.Render("(no endpoints registered)\n")
+	}
+	fmt.Fprintln(&b, "endpoint     status        peers  reps  identity")
+	for _, e := range s.Endpoints {
+		peers := len(s.Peers[e.ID])
+		reps := len(s.Replicators[e.ID])
+		fmt.Fprintf(&b, "%-12s %-13s %-6d %-5d %s\n",
+			e.Label, e.Status.String(), peers, reps, shortPeer(e.Identity.PeerID))
+	}
+
+	if local := s.Endpoint(model.LocalEndpoint); local != nil {
+		fmt.Fprintln(&b)
+		fmt.Fprintf(&b, "Local PeerID: %s\n", local.Identity.PeerID)
+		fmt.Fprintf(&b, "Listening:    %s\n", strings.Join(local.Identity.Multiaddrs, ", "))
+		fmt.Fprintf(&b, "P2P collections (local): %s\n", strings.Join(s.P2PCollections[model.LocalEndpoint], ", "))
+		if !local.LastSnapshotAt.IsZero() {
+			fmt.Fprintf(&b, "Last snapshot: %s\n", local.LastSnapshotAt.Format("15:04:05"))
+		}
 	}
 	return b.String()
 }
 
 func viewPeers(s model.State) string {
-	var b strings.Builder
-	if len(s.Peers) == 0 {
+	if s.PeerCount() == 0 {
 		return dimStyle.Render("(no peers connected)\n")
 	}
-	fmt.Fprintln(&b, "PeerID                                  Multiaddr                              ConnectedAt")
-	for _, id := range sortedPeerIDs(s.Peers) {
-		p := s.Peers[id]
-		fmt.Fprintf(&b, "%-40s%-40s%s\n", shortPeer(p.PeerID), p.Multiaddr, p.ConnectedAt.Format("15:04:05"))
+	var b strings.Builder
+	for _, e := range s.Endpoints {
+		peers := s.Peers[e.ID]
+		if len(peers) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "== %s (%d) ==\n", e.Label, len(peers))
+		fmt.Fprintln(&b, "PeerID                                  Multiaddr                              ConnectedAt")
+		for _, id := range sortedPeerIDs(peers) {
+			p := peers[id]
+			fmt.Fprintf(&b, "%-40s%-40s%s\n", shortPeer(p.PeerID), p.Multiaddr, p.ConnectedAt.Format("15:04:05"))
+		}
+		fmt.Fprintln(&b)
 	}
 	return b.String()
 }
 
 func viewReplicators(s model.State) string {
-	if len(s.Replicators) == 0 {
+	if s.ReplicatorCount() == 0 {
 		return dimStyle.Render("(no replicators configured)\n")
 	}
 	var b strings.Builder
-	fmt.Fprintln(&b, "Target                                  Status    Collections")
-	ids := make([]string, 0, len(s.Replicators))
-	for id := range s.Replicators {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		r := s.Replicators[id]
-		fmt.Fprintf(&b, "%-40s%-10s%s\n", shortPeer(r.PeerID), r.Status.String(), strings.Join(r.Collections, ","))
+	for _, e := range s.Endpoints {
+		reps := s.Replicators[e.ID]
+		if len(reps) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "== %s (%d) ==\n", e.Label, len(reps))
+		fmt.Fprintln(&b, "Target                                  Status    Collections")
+		ids := make([]string, 0, len(reps))
+		for id := range reps {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			r := reps[id]
+			fmt.Fprintf(&b, "%-40s%-10s%s\n", shortPeer(r.PeerID), r.Status.String(), strings.Join(r.Collections, ","))
+		}
+		fmt.Fprintln(&b)
 	}
 	return b.String()
 }
