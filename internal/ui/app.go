@@ -13,6 +13,7 @@ import (
 	"github.com/edjroz/defra-control/internal/actions"
 	"github.com/edjroz/defra-control/internal/events"
 	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/defra-control/internal/remote"
 	"github.com/edjroz/defra-control/internal/snapshot"
 )
 
@@ -29,34 +30,99 @@ const (
 
 var tabLabels = [...]string{"Overview", "Peers", "Replicators", "Topology", "Events", "Collections"}
 
+// StaleCheckMsg is the periodic message the Model schedules to scan
+// endpoints and demote any that have missed too many snapshots.
+type StaleCheckMsg struct{}
+
+// defaultTick is what the Model assumes for stale-detection if WithTick is
+// not called. Kept in sync with main.go's --tick default.
+const defaultTick = 2 * time.Second
+
 type Model struct {
 	state       model.State
 	tab         tab
 	width       int
 	height      int
 	selectedRow map[tab]int
-	actions     actions.Actions
-	modal       *Modal
-	lastResult  *actions.ResultMsg
+
+	// Mutating-ops state (Phase A). actionsByEndpoint maps each endpoint id
+	// to its Actions adapter; the embedded local node and every remote
+	// endpoint each register one. Phase C routes the selected row's
+	// endpoint through this map.
+	actionsByEndpoint map[model.EndpointID]actions.Actions
+	modal             *Modal
+	lastResult        *actions.ResultMsg
+
+	// Stale-detection state (Phase B). tick scales the stale threshold to
+	// 3*tick; now is an injectable clock for deterministic tests.
+	tick time.Duration
+	now  func() time.Time
 }
 
-// New constructs a Model with no Actions adapter. Mutating keys (c/d/a/s/u)
-// become no-ops; the TUI is read-only. Kept for legacy callers and tests
+// New constructs a Model with no Actions adapters. Mutating keys
+// (c/d/a/s/u) become no-ops; the TUI is read-only. Kept for tests
 // that don't care about mutations.
-func New() Model { return Model{selectedRow: map[tab]int{}} }
+func New() Model {
+	return Model{
+		selectedRow:       map[tab]int{},
+		actionsByEndpoint: map[model.EndpointID]actions.Actions{},
+		tick:              defaultTick,
+		now:               time.Now,
+	}
+}
 
-// NewWithActions wires the model to a mutating-ops adapter. v0.0.2 only
-// supports a single endpoint (model.LocalEndpoint); Phase C will route
-// per row's endpoint.
+// NewWithActions wires the model to a single mutating-ops adapter for
+// the local endpoint. Kept for callers/tests that only need the local
+// embedded node — equivalent to NewWithActionsByEndpoint with one entry
+// keyed under model.LocalEndpoint.
 func NewWithActions(a actions.Actions) Model {
-	return Model{selectedRow: map[tab]int{}, actions: a}
+	m := New()
+	if a != nil {
+		m.actionsByEndpoint[model.LocalEndpoint] = a
+	}
+	return m
+}
+
+// NewWithActionsByEndpoint wires per-endpoint Actions adapters into a
+// fresh Model. Mutations on a row routed through the row's owning
+// endpoint look the adapter up here.
+func NewWithActionsByEndpoint(byEndpoint map[model.EndpointID]actions.Actions) Model {
+	m := New()
+	for id, a := range byEndpoint {
+		if a != nil {
+			m.actionsByEndpoint[id] = a
+		}
+	}
+	return m
 }
 
 // clearResultMsg is sent by a tea.Tick to drop the status-bar result
 // after a short timeout.
 type clearResultMsg struct{}
 
-func (m Model) Init() tea.Cmd { return nil }
+// WithTick returns a copy of the Model configured with the given snapshot
+// interval — used to scale the stale threshold (3*tick).
+func (m Model) WithTick(d time.Duration) Model {
+	m.tick = d
+	return m
+}
+
+// withClock is a test-only knob to inject a deterministic clock.
+func (m Model) withClock(now func() time.Time) Model {
+	m.now = now
+	return m
+}
+
+func (m Model) Init() tea.Cmd {
+	return scheduleStaleCheck(m.tick)
+}
+
+func scheduleStaleCheck(tick time.Duration) tea.Cmd {
+	if tick <= 0 {
+		tick = defaultTick
+	}
+	return tea.Tick(tick, func(time.Time) tea.Msg { return StaleCheckMsg{} })
+}
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Modal short-circuit: while a modal is up, every key event flows
@@ -100,25 +166,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "up", "k":
 			m.moveSelection(-1)
 		case "c":
-			if m.tab == tabPeers && m.actions != nil {
+			if m.tab == tabPeers && m.actionsFor(model.LocalEndpoint) != nil {
 				m.openConnectModal()
 			}
 		case "d":
-			if m.actions != nil {
-				if cmd := m.handleDeleteKey(); cmd != nil {
-					return m, cmd
-				}
+			if cmd := m.handleDeleteKey(); cmd != nil {
+				return m, cmd
 			}
 		case "a":
-			if m.tab == tabReplicators && m.actions != nil {
+			if m.tab == tabReplicators && m.actionsFor(model.LocalEndpoint) != nil {
 				m.openAddReplicatorModal()
 			}
 		case "s":
-			if m.tab == tabCollections && m.actions != nil {
+			if m.tab == tabCollections && m.actionsFor(model.LocalEndpoint) != nil {
 				m.openSubscribeModal()
 			}
 		case "u":
-			if m.tab == tabCollections && m.actions != nil {
+			if m.tab == tabCollections && m.actionsFor(model.LocalEndpoint) != nil {
 				if cmd := m.handleUnsubscribeKey(); cmd != nil {
 					return m, cmd
 				}
@@ -144,6 +208,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.state = m.state.ApplySnapshot(msg.Endpoint, msg.Snap)
 		if msg.Identity.PeerID != "" {
 			m.state = m.state.SetIdentity(msg.Endpoint, msg.Identity)
+		}
+		// Classify any transport / HTTP-status error into an EndpointStatus
+		// so the Overview tab can render the right icon. A clean snapshot
+		// clears any prior error and snaps the endpoint back to OK.
+		if msg.Err != nil {
+			status := remote.ClassifyError(msg.Err)
+			if status == model.EndpointOK {
+				// classifier didn't recognize the error; still mark
+				// unreachable so the user sees that something broke.
+				status = model.EndpointUnreachable
+			}
+			m.state = m.state.SetEndpointStatus(msg.Endpoint, status, msg.Err.Error())
+		} else {
+			m.state = m.state.SetEndpointStatus(msg.Endpoint, model.EndpointOK, "")
 		}
 		return m, nil
 
@@ -175,6 +253,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		})
 		return m, nil
 
+	case StaleCheckMsg:
+		m.state = applyStaleCheck(m.state, m.now(), m.tick)
+		return m, scheduleStaleCheck(m.tick)
+
 	case events.ReplicationFailureMsg:
 		m.state = m.state.AppendEvent(model.EventEntry{
 			Name: "replicator-failure", At: msg.At,
@@ -183,6 +265,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m, nil
+}
+
+// actionsFor returns the Actions adapter registered for the given
+// endpoint, or nil if none.
+func (m Model) actionsFor(id model.EndpointID) actions.Actions {
+	if m.actionsByEndpoint == nil {
+		return nil
+	}
+	return m.actionsByEndpoint[id]
 }
 
 // resultSummary builds the human-readable string for a ResultMsg, used
@@ -198,15 +289,17 @@ func resultSummary(r actions.ResultMsg) string {
 }
 
 // runActionCmd wraps a mutating op so it executes in a goroutine and
-// emits a ResultMsg back through Update.
-func runActionCmd(op string, fn func(ctx context.Context) error) tea.Cmd {
+// emits a ResultMsg back through Update. The endpoint argument lets
+// row-based mutations attribute the op to the row's owning endpoint;
+// modal-initiated mutations pass model.LocalEndpoint.
+func runActionCmd(op string, endpoint model.EndpointID, fn func(ctx context.Context) error) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		err := fn(ctx)
 		return actions.ResultMsg{
 			Op:       op,
-			Endpoint: model.LocalEndpoint,
+			Endpoint: endpoint,
 			OK:       err == nil,
 			Err:      err,
 			At:       time.Now(),
@@ -215,15 +308,15 @@ func runActionCmd(op string, fn func(ctx context.Context) error) tea.Cmd {
 }
 
 func (m *Model) openConnectModal() {
-	mo := NewModal("Connect peer", []Field{
+	mo := NewModal("Connect peer (local)", []Field{
 		{Key: "addr", Label: "Multiaddr", Placeholder: "/ip4/.../tcp/.../p2p/..."},
 	}, func(v map[string]string) tea.Cmd {
 		addr := v["addr"]
-		if addr == "" || m.actions == nil {
+		a := m.actionsFor(model.LocalEndpoint)
+		if addr == "" || a == nil {
 			return nil
 		}
-		a := m.actions
-		return runActionCmd("connect", func(ctx context.Context) error {
+		return runActionCmd("connect", model.LocalEndpoint, func(ctx context.Context) error {
 			return a.Connect(ctx, []string{addr})
 		})
 	})
@@ -231,17 +324,17 @@ func (m *Model) openConnectModal() {
 }
 
 func (m *Model) openAddReplicatorModal() {
-	mo := NewModal("Add Replicator", []Field{
+	mo := NewModal("Add Replicator (local)", []Field{
 		{Key: "addr", Label: "Target multiaddr", Placeholder: "/ip4/.../tcp/.../p2p/..."},
 		{Key: "collections", Label: "Collections (csv, blank for all)"},
 	}, func(v map[string]string) tea.Cmd {
 		addr := v["addr"]
-		if addr == "" || m.actions == nil {
+		a := m.actionsFor(model.LocalEndpoint)
+		if addr == "" || a == nil {
 			return nil
 		}
 		cols := splitCSV(v["collections"])
-		a := m.actions
-		return runActionCmd("add-replicator", func(ctx context.Context) error {
+		return runActionCmd("add-replicator", model.LocalEndpoint, func(ctx context.Context) error {
 			return a.AddReplicator(ctx, []string{addr}, cols)
 		})
 	})
@@ -249,15 +342,15 @@ func (m *Model) openAddReplicatorModal() {
 }
 
 func (m *Model) openSubscribeModal() {
-	mo := NewModal("Subscribe Collection", []Field{
+	mo := NewModal("Subscribe Collection (local)", []Field{
 		{Key: "id", Label: "Collection ID"},
 	}, func(v map[string]string) tea.Cmd {
 		id := v["id"]
-		if id == "" || m.actions == nil {
+		a := m.actionsFor(model.LocalEndpoint)
+		if id == "" || a == nil {
 			return nil
 		}
-		a := m.actions
-		return runActionCmd("subscribe", func(ctx context.Context) error {
+		return runActionCmd("subscribe", model.LocalEndpoint, func(ctx context.Context) error {
 			return a.AddP2PCollections(ctx, []string{id})
 		})
 	})
@@ -265,32 +358,39 @@ func (m *Model) openSubscribeModal() {
 }
 
 // handleDeleteKey routes the 'd' key to the right Actions method based
-// on which tab is active and what row is selected. Returns nil if no
-// action is dispatchable (no selection, no Actions adapter).
+// on which tab is active and what row is selected. The Actions adapter
+// for the row's owning endpoint is looked up at call time so v0.0.3's
+// multi-endpoint world routes per row, not always to local.
 func (m *Model) handleDeleteKey() tea.Cmd {
 	switch m.tab {
 	case tabPeers:
-		p := m.selectedPeer()
+		p, ep := m.selectedPeer()
 		if p == nil {
+			return nil
+		}
+		a := m.actionsFor(ep)
+		if a == nil {
 			return nil
 		}
 		addr := p.Multiaddr
 		if addr == "" {
 			addr = p.PeerID
 		}
-		a := m.actions
-		return runActionCmd("disconnect", func(ctx context.Context) error {
+		return runActionCmd("disconnect", ep, func(ctx context.Context) error {
 			return a.Disconnect(ctx, []string{addr})
 		})
 	case tabReplicators:
-		r := m.selectedReplicator()
+		r, ep := m.selectedReplicator()
 		if r == nil {
 			return nil
 		}
-		a := m.actions
+		a := m.actionsFor(ep)
+		if a == nil {
+			return nil
+		}
 		id := r.PeerID
 		cols := append([]string(nil), r.Collections...)
-		return runActionCmd("delete-replicator", func(ctx context.Context) error {
+		return runActionCmd("delete-replicator", ep, func(ctx context.Context) error {
 			return a.DeleteReplicator(ctx, id, cols)
 		})
 	}
@@ -304,15 +404,19 @@ func (m *Model) handleUnsubscribeKey() tea.Cmd {
 		return nil
 	}
 	name := cols[idx]
-	a := m.actions
-	return runActionCmd("unsubscribe", func(ctx context.Context) error {
+	a := m.actionsFor(model.LocalEndpoint)
+	if a == nil {
+		return nil
+	}
+	return runActionCmd("unsubscribe", model.LocalEndpoint, func(ctx context.Context) error {
 		return a.DeleteP2PCollections(ctx, []string{name})
 	})
 }
 
-// selectedPeer returns the PeerView at selectedRow[tabPeers], iterating
-// endpoints in the same order viewPeers does.
-func (m *Model) selectedPeer() *model.PeerView {
+// selectedPeer returns the PeerView at selectedRow[tabPeers] and the
+// EndpointID that owns it. Iterates endpoints in the same order
+// viewPeers does so visual position matches selection index.
+func (m *Model) selectedPeer() (*model.PeerView, model.EndpointID) {
 	target := m.selectedRow[tabPeers]
 	idx := 0
 	for _, e := range m.state.Endpoints {
@@ -320,16 +424,17 @@ func (m *Model) selectedPeer() *model.PeerView {
 		for _, id := range sortedPeerIDs(peers) {
 			if idx == target {
 				p := peers[id]
-				return &p
+				return &p, e.ID
 			}
 			idx++
 		}
 	}
-	return nil
+	return nil, ""
 }
 
-// selectedReplicator returns the ReplicatorView at selectedRow[tabReplicators].
-func (m *Model) selectedReplicator() *model.ReplicatorView {
+// selectedReplicator returns the ReplicatorView at
+// selectedRow[tabReplicators] and the EndpointID that owns it.
+func (m *Model) selectedReplicator() (*model.ReplicatorView, model.EndpointID) {
 	target := m.selectedRow[tabReplicators]
 	idx := 0
 	for _, e := range m.state.Endpoints {
@@ -342,12 +447,12 @@ func (m *Model) selectedReplicator() *model.ReplicatorView {
 		for _, id := range ids {
 			if idx == target {
 				r := reps[id]
-				return &r
+				return &r, e.ID
 			}
 			idx++
 		}
 	}
-	return nil
+	return nil, ""
 }
 
 func splitCSV(s string) []string {
@@ -409,12 +514,49 @@ func (m *Model) moveSelection(delta int) {
 	m.selectedRow[m.tab] = cur
 }
 
+// applyStaleCheck downgrades any endpoint that is currently OK and whose
+// LastSnapshotAt is older than 3*tick to EndpointStale. Endpoints in
+// non-OK states (Unreachable / Unauthorized / P2PDisabled) are left alone:
+// those are stronger signals than "stale" and shouldn't be overridden by
+// the timer. An endpoint that has never produced a snapshot (zero time)
+// also stays put — it just hasn't been polled yet.
+func applyStaleCheck(s model.State, now time.Time, tick time.Duration) model.State {
+	threshold := 3 * tick
+	for _, e := range s.Endpoints {
+		if e.Status != model.EndpointOK {
+			continue
+		}
+		if e.LastSnapshotAt.IsZero() {
+			continue
+		}
+		if now.Sub(e.LastSnapshotAt) >= threshold {
+			s = s.SetEndpointStatus(e.ID, model.EndpointStale, "no snapshot in 3 ticks")
+		}
+	}
+	return s
+}
+
 var (
-	tabActiveStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12")).Underline(true)
-	tabInactiveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
-	headerStyle      = lipgloss.NewStyle().Bold(true)
-	dimStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	tabActiveStyle     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12")).Underline(true)
+	tabInactiveStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	headerStyle        = lipgloss.NewStyle().Bold(true)
+	dimStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	staleEndpointStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
+	badEndpointStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
 )
+
+func formatAge(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	}
+	return fmt.Sprintf("%dh", int(d.Hours()))
+}
 
 func (m Model) View() string {
 	var b strings.Builder
@@ -460,7 +602,7 @@ func (m Model) View() string {
 
 	switch m.tab {
 	case tabOverview:
-		b.WriteString(viewOverview(m.state, width))
+		b.WriteString(viewOverviewAt(m.state, width, m.now()))
 	case tabPeers:
 		b.WriteString(viewPeers(m.state, m.selectedRow[tabPeers]))
 	case tabReplicators:
@@ -478,17 +620,33 @@ func (m Model) View() string {
 	return b.String()
 }
 
-func viewOverview(s model.State, width int) string {
+// viewOverviewAt renders the Overview tab. It takes an explicit clock so
+// the "age" column is deterministic when called from tests; the production
+// View path passes m.now (which is time.Now by default).
+func viewOverviewAt(s model.State, width int, now time.Time) string {
 	var b strings.Builder
 	if len(s.Endpoints) == 0 {
 		return dimStyle.Render("(no endpoints registered)\n")
 	}
-	fmt.Fprintln(&b, "endpoint     status        peers  reps  identity")
+	fmt.Fprintln(&b, "endpoint     status        peers  reps  age      identity")
 	for _, e := range s.Endpoints {
 		peers := len(s.Peers[e.ID])
 		reps := len(s.Replicators[e.ID])
-		fmt.Fprintf(&b, "%-12s %-13s %-6d %-5d %s\n",
-			e.Label, e.Status.String(), peers, reps, shortPeer(e.Identity.PeerID))
+		age := "-"
+		if !e.LastSnapshotAt.IsZero() {
+			age = formatAge(now.Sub(e.LastSnapshotAt))
+		}
+		row := fmt.Sprintf("%-12s %-13s %-6d %-5d %-8s %s",
+			e.Label, e.Status.String(), peers, reps, age, shortPeer(e.Identity.PeerID))
+		switch e.Status {
+		case model.EndpointStale:
+			b.WriteString(staleEndpointStyle.Render(row))
+		case model.EndpointUnreachable, model.EndpointUnauthorized, model.EndpointP2PDisabled:
+			b.WriteString(badEndpointStyle.Render(row))
+		default:
+			b.WriteString(row)
+		}
+		b.WriteString("\n")
 	}
 
 	if local := s.Endpoint(model.LocalEndpoint); local != nil {

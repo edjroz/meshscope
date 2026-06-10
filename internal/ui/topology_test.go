@@ -53,6 +53,173 @@ func TestRenderTopologyRespectsWidth(t *testing.T) {
 	}
 }
 
+// TestRenderTopologySingleEndpointRendersStar is a regression guard: with
+// exactly one endpoint registered, the topology renderer must keep producing
+// the v0.0.1 single-hub star — even after multi-hub support lands.
+func TestRenderTopologySingleEndpointRendersStar(t *testing.T) {
+	state := mkState("12D3KooWAlice", "12D3KooWBob", "12D3KooWCarol")
+	if len(state.Endpoints) != 1 {
+		t.Fatalf("test setup: want 1 endpoint, got %d", len(state.Endpoints))
+	}
+	out := RenderTopology(120, 24, state)
+	// Hub is the local self peer, rendered as "◆ <short>".
+	selfLbl := "◆ " + shortPeer(state.LocalIdentity().PeerID)
+	if !strings.Contains(out, selfLbl) {
+		t.Fatalf("single-endpoint output missing hub label %q:\n%s", selfLbl, out)
+	}
+	for _, p := range []string{"12D3KooWAlice", "12D3KooWBob", "12D3KooWCarol"} {
+		if !strings.Contains(out, shortPeer(p)) {
+			t.Errorf("single-endpoint output missing peer %s:\n%s", p, out)
+		}
+	}
+	// At width 120 the star renderer draws diagonal edges; the multi-hub
+	// fall-through must not strip those.
+	if !strings.ContainsAny(out, "╱╲─│") {
+		t.Errorf("expected edge characters in single-endpoint star, got:\n%s", out)
+	}
+}
+
+// TestRenderTopologyMultiEndpointShowsAllHubs covers the N>1 branch: every
+// registered endpoint's label must appear in the canvas at least once, and
+// the canvas must not exceed the requested width on any line.
+func TestRenderTopologyMultiEndpointShowsAllHubs(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	state := model.State{}.
+		SetIdentity(model.LocalEndpoint, model.NodeIdentity{
+			PeerID: "12D3KooWLocalAAAAAAAAAAAAAAAAAAAAA",
+		}).
+		SetIdentity(model.EndpointID("seed"), model.NodeIdentity{
+			PeerID: "12D3KooWSeedAAAAAAAAAAAAAAAAAAAAAA",
+		}).
+		ApplySnapshot(model.LocalEndpoint, model.Snapshot{
+			At: at,
+			Peers: []model.PeerView{
+				{PeerID: "12D3KooWSharedZZZZZZ", Multiaddr: "/ip4/9.9.9.9/tcp/9171"},
+			},
+		}).
+		ApplySnapshot(model.EndpointID("seed"), model.Snapshot{
+			At: at,
+			Peers: []model.PeerView{
+				{PeerID: "12D3KooWSharedZZZZZZ", Multiaddr: "/ip4/9.9.9.9/tcp/9171"},
+				{PeerID: "12D3KooWSeedOnlyYY", Multiaddr: "/ip4/8.8.8.8/tcp/9171"},
+			},
+		})
+
+	out := RenderTopology(140, 24, state)
+
+	// Both endpoint labels visible.
+	for _, lbl := range []string{"local", "seed"} {
+		if !strings.Contains(out, lbl) {
+			t.Errorf("multi-hub output missing endpoint label %q:\n%s", lbl, out)
+		}
+	}
+	// Shared peer present exactly once.
+	shared := shortPeer("12D3KooWSharedZZZZZZ")
+	if c := strings.Count(out, shared); c != 1 {
+		t.Errorf("shared peer rendered %d times, want exactly 1:\n%s", c, out)
+	}
+	// Width respected.
+	for i, line := range strings.Split(out, "\n") {
+		if visibleLen(line) > 140 {
+			t.Errorf("line %d is %d cols, exceeds 140:\n%q", i, visibleLen(line), line)
+		}
+	}
+}
+
+// TestRenderTopologyN3OverlappingMemberships exercises the union-of-peers
+// algorithm with three endpoints where peers fall into every membership
+// pattern (exclusive, pairwise, shared-by-all). The renderer must:
+//   - show all three hub labels
+//   - render each unique peer exactly once (shared peer is one node, not three)
+//   - never overflow the requested width
+func TestRenderTopologyN3OverlappingMemberships(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	mk := func(ids ...string) []model.PeerView {
+		out := make([]model.PeerView, len(ids))
+		for i, id := range ids {
+			out[i] = model.PeerView{PeerID: id, Multiaddr: "/ip4/9.9.9.9/tcp/9171"}
+		}
+		return out
+	}
+	state := model.State{}.
+		SetIdentity(model.LocalEndpoint, model.NodeIdentity{PeerID: "12D3KooWLocalSelfFFFFFF"}).
+		SetIdentity(model.EndpointID("seed"), model.NodeIdentity{PeerID: "12D3KooWSeedSelfFFFFFF"}).
+		SetIdentity(model.EndpointID("w1"), model.NodeIdentity{PeerID: "12D3KooWW1SelfFFFFFF"}).
+		ApplySnapshot(model.LocalEndpoint, model.Snapshot{
+			At:    at,
+			Peers: mk("12D3KooWPeerShared", "12D3KooWPeerLocalSeed", "12D3KooWPeerLocalOnly"),
+		}).
+		ApplySnapshot(model.EndpointID("seed"), model.Snapshot{
+			At:    at,
+			Peers: mk("12D3KooWPeerShared", "12D3KooWPeerLocalSeed", "12D3KooWPeerSeedW1"),
+		}).
+		ApplySnapshot(model.EndpointID("w1"), model.Snapshot{
+			At:    at,
+			Peers: mk("12D3KooWPeerShared", "12D3KooWPeerSeedW1"),
+		})
+
+	out := RenderTopology(160, 28, state)
+
+	// All hubs present.
+	for _, lbl := range []string{"local", "seed", "w1"} {
+		if !strings.Contains(out, lbl) {
+			t.Errorf("N=3 output missing hub %q:\n%s", lbl, out)
+		}
+	}
+
+	// Every unique peer rendered exactly once.
+	uniquePeers := []string{
+		"12D3KooWPeerShared",
+		"12D3KooWPeerLocalSeed",
+		"12D3KooWPeerLocalOnly",
+		"12D3KooWPeerSeedW1",
+	}
+	for _, p := range uniquePeers {
+		short := shortPeer(p)
+		if c := strings.Count(out, short); c != 1 {
+			t.Errorf("peer %s rendered %d times, want 1:\n%s", p, c, out)
+		}
+	}
+
+	// Width respected.
+	for i, line := range strings.Split(out, "\n") {
+		if visibleLen(line) > 160 {
+			t.Errorf("line %d is %d cols, exceeds 160:\n%q", i, visibleLen(line), line)
+		}
+	}
+}
+
+// TestRenderTopologyMultiHubNarrowFallback verifies that below 80 cols the
+// multi-hub renderer falls back to a per-endpoint vertical list (per plan
+// B.4 "below 80 cols, fall back to a per-endpoint vertical list").
+func TestRenderTopologyMultiHubNarrowFallback(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	state := model.State{}.
+		SetIdentity(model.LocalEndpoint, model.NodeIdentity{PeerID: "12D3KooWLocalFFFFFF"}).
+		SetIdentity(model.EndpointID("seed"), model.NodeIdentity{PeerID: "12D3KooWSeedFFFFFF"}).
+		ApplySnapshot(model.LocalEndpoint, model.Snapshot{
+			At:    at,
+			Peers: []model.PeerView{{PeerID: "12D3KooWAlice"}},
+		}).
+		ApplySnapshot(model.EndpointID("seed"), model.Snapshot{
+			At:    at,
+			Peers: []model.PeerView{{PeerID: "12D3KooWBob"}},
+		})
+
+	out := RenderTopology(70, 24, state)
+
+	// Should not contain the diagonal edges of the multi-hub star.
+	if strings.ContainsAny(out, "╱╲") {
+		t.Errorf("narrow multi-hub fallback should not contain diagonal edges:\n%s", out)
+	}
+	// Both endpoint labels and both peers visible.
+	for _, want := range []string{"local", "seed", shortPeer("12D3KooWAlice"), shortPeer("12D3KooWBob")} {
+		if !strings.Contains(out, want) {
+			t.Errorf("narrow multi-hub output missing %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestRenderTopologyNarrowFallsBackToVerticalList(t *testing.T) {
 	state := mkState("12D3KooWAlice", "12D3KooWBob", "12D3KooWCarol")
 	out := RenderTopology(50, 20, state)
