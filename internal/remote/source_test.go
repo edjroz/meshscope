@@ -120,6 +120,64 @@ func TestSourceConnectedPeersGroupsByPeerID(t *testing.T) {
 	}
 }
 
+func TestSourceGetAllReplicatorsDecodesRows(t *testing.T) {
+	f := newFakeDefra(t)
+	f.replicators = `[
+		{"info":{"id":"12D3KooWAlice","addrs":[]},"schemas":["User"],"status":1,"lastStatusChange":"2026-06-10T12:00:00Z"},
+		{"info":{"id":"12D3KooWBob","addrs":[]},"schemas":["Order"],"status":0,"lastStatusChange":"2026-06-10T12:00:00Z"}
+	]`
+	s, err := NewSource("seed", f.srv.URL, "")
+	if err != nil {
+		t.Fatalf("NewSource: %v", err)
+	}
+	reps, err := s.GetAllReplicators(context.Background())
+	if err != nil {
+		t.Fatalf("GetAllReplicators: %v", err)
+	}
+	if len(reps) != 2 {
+		t.Fatalf("len(reps) = %d, want 2", len(reps))
+	}
+}
+
+func TestSourceGetAllP2PCollectionsDecodesList(t *testing.T) {
+	f := newFakeDefra(t)
+	f.p2pCollections = []string{"User", "Order"}
+	s, err := NewSource("seed", f.srv.URL, "")
+	if err != nil {
+		t.Fatalf("NewSource: %v", err)
+	}
+	got, err := s.GetAllP2PCollections(context.Background())
+	if err != nil {
+		t.Fatalf("GetAllP2PCollections: %v", err)
+	}
+	if len(got) != 2 || got[0] != "User" || got[1] != "Order" {
+		t.Fatalf("collections = %v, want [User Order]", got)
+	}
+}
+
+func TestSourceErrorPathSurfacesClassifiableMessage(t *testing.T) {
+	// When the server returns 503 with a defradb-shaped error envelope,
+	// the resulting error must carry the canonical text so ClassifyError
+	// can promote it to EndpointP2PDisabled.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":"p2p network is disabled"}`))
+	}))
+	defer srv.Close()
+	s, err := NewSource("seed", srv.URL, "")
+	if err != nil {
+		t.Fatalf("NewSource: %v", err)
+	}
+	_, callErr := s.PeerInfo(context.Background())
+	if callErr == nil {
+		t.Fatal("expected error from 503 server")
+	}
+	if got := ClassifyError(callErr); got != model.EndpointP2PDisabled {
+		t.Errorf("ClassifyError = %v, want EndpointP2PDisabled (err=%v)", got, callErr)
+	}
+}
+
 func TestSourceForwardsBearerToken(t *testing.T) {
 	f := newFakeDefra(t)
 	f.peerInfo = []string{"/ip4/127.0.0.1/tcp/9171/p2p/12D3KooWX"}
