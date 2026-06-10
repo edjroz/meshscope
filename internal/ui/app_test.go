@@ -362,6 +362,49 @@ func TestPeersTabCKeyOpensConnectModal(t *testing.T) {
 	}
 }
 
+// Phase C: a Peers row that belongs to a remote endpoint must route its
+// disconnect through that endpoint's Actions adapter, not the local one.
+func TestPeersTabDKeyRoutesToRowsEndpoint(t *testing.T) {
+	local := &recordingActions{}
+	seed := &recordingActions{}
+	m := NewWithActionsByEndpoint(map[model.EndpointID]actions.Actions{
+		model.LocalEndpoint:     local,
+		model.EndpointID("seed"): seed,
+	})
+
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	// Local sees alice; seed sees bob. Endpoints render in registration
+	// order — local first, then seed — so the second row in the Peers
+	// tab is bob, owned by seed.
+	m.state = m.state.ApplySnapshot(model.LocalEndpoint, model.Snapshot{
+		At:    at,
+		Peers: []model.PeerView{{PeerID: "alice", Multiaddr: "/ip4/1.1.1.1/tcp/9171/p2p/alice"}},
+	})
+	m.state = m.state.ApplySnapshot(model.EndpointID("seed"), model.Snapshot{
+		At:    at,
+		Peers: []model.PeerView{{PeerID: "bob", Multiaddr: "/ip4/2.2.2.2/tcp/9171/p2p/bob"}},
+	})
+
+	next, _ := m.Update(keyMsg("2"))
+	m = next.(Model)
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = next.(Model)
+	_, cmd := m.Update(keyMsg("d"))
+	if cmd == nil {
+		t.Fatal("d on Peers tab returned no Cmd")
+	}
+	result := cmd().(actions.ResultMsg)
+	if result.Endpoint != model.EndpointID("seed") {
+		t.Errorf("ResultMsg.Endpoint = %q, want seed", result.Endpoint)
+	}
+	if len(seed.disconnect) != 1 {
+		t.Fatalf("seed.Disconnect calls = %d, want 1", len(seed.disconnect))
+	}
+	if len(local.disconnect) != 0 {
+		t.Errorf("local.Disconnect should not have been called; got %d calls", len(local.disconnect))
+	}
+}
+
 func TestPeersTabDKeyDisconnectsSelectedPeer(t *testing.T) {
 	r := &recordingActions{}
 	m := NewWithActions(r)
