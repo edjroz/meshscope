@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -137,6 +138,101 @@ func TestCollectionsTabListsLocalP2PCollections(t *testing.T) {
 	out := next.(Model).View()
 	if !strings.Contains(out, "User") || !strings.Contains(out, "Post") {
 		t.Errorf("Collections tab missing collection names; got:\n%s", out)
+	}
+}
+
+type recordingActions struct {
+	connect    [][]string
+	disconnect [][]string
+	addRep     []struct {
+		Addrs       []string
+		Collections []string
+	}
+	deleteRep []struct {
+		ID          string
+		Collections []string
+	}
+	addP2P    [][]string
+	deleteP2P [][]string
+
+	connectErr error
+}
+
+func (r *recordingActions) Connect(_ context.Context, addrs []string) error {
+	r.connect = append(r.connect, append([]string(nil), addrs...))
+	return r.connectErr
+}
+func (r *recordingActions) Disconnect(_ context.Context, addrs []string) error {
+	r.disconnect = append(r.disconnect, append([]string(nil), addrs...))
+	return nil
+}
+func (r *recordingActions) AddReplicator(_ context.Context, addrs, collections []string) error {
+	r.addRep = append(r.addRep, struct {
+		Addrs       []string
+		Collections []string
+	}{append([]string(nil), addrs...), append([]string(nil), collections...)})
+	return nil
+}
+func (r *recordingActions) DeleteReplicator(_ context.Context, id string, collections []string) error {
+	r.deleteRep = append(r.deleteRep, struct {
+		ID          string
+		Collections []string
+	}{id, append([]string(nil), collections...)})
+	return nil
+}
+func (r *recordingActions) AddP2PCollections(_ context.Context, ids []string) error {
+	r.addP2P = append(r.addP2P, append([]string(nil), ids...))
+	return nil
+}
+func (r *recordingActions) DeleteP2PCollections(_ context.Context, ids []string) error {
+	r.deleteP2P = append(r.deleteP2P, append([]string(nil), ids...))
+	return nil
+}
+
+func TestPeersTabCKeyOpensConnectModal(t *testing.T) {
+	r := &recordingActions{}
+	m := NewWithActions(r)
+	next, _ := m.Update(keyMsg("2"))
+	m = next.(Model)
+	next, _ = m.Update(keyMsg("c"))
+	m = next.(Model)
+	if m.modal == nil {
+		t.Fatal("after pressing c on Peers tab: modal is nil")
+	}
+	if m.modal.Title != "Connect peer" {
+		t.Errorf("modal title = %q, want Connect peer", m.modal.Title)
+	}
+}
+
+func TestConnectModalSubmitInvokesActionsConnect(t *testing.T) {
+	r := &recordingActions{}
+	m := NewWithActions(r)
+	// Open modal via c on Peers tab.
+	next, _ := m.Update(keyMsg("2"))
+	m = next.(Model)
+	next, _ = m.Update(keyMsg("c"))
+	m = next.(Model)
+	// Type address.
+	for _, r := range "/ip4/1.1.1.1/tcp/9171/p2p/abc" {
+		next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(Model)
+	}
+	// Press enter.
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(Model)
+	if m.modal != nil {
+		t.Errorf("after enter, modal still open")
+	}
+	if cmd == nil {
+		t.Fatal("Submit returned no Cmd")
+	}
+	// Run the cmd; it must emit a ResultMsg that hits Update.
+	msg := cmd()
+	if msg == nil {
+		t.Fatal("submit cmd returned nil msg")
+	}
+	if len(r.connect) != 1 || r.connect[0][0] != "/ip4/1.1.1.1/tcp/9171/p2p/abc" {
+		t.Errorf("Actions.Connect not called as expected: %v", r.connect)
 	}
 }
 
