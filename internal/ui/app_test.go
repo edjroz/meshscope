@@ -94,6 +94,69 @@ func TestUpdateSnapshotMsgReplacesState(t *testing.T) {
 	}
 }
 
+func TestUpdateSnapshotMsgWithErrorMarksEndpointUnreachable(t *testing.T) {
+	m := New()
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	// pre-register endpoint as OK via a successful snapshot
+	next, _ := m.Update(snapshot.SnapshotMsg{
+		Endpoint: model.EndpointID("seed"),
+		Snap:     model.Snapshot{At: at},
+	})
+	m = next.(Model)
+	if got := m.state.Endpoint(model.EndpointID("seed")).Status; got != model.EndpointOK {
+		t.Fatalf("after clean snapshot status = %v, want EndpointOK", got)
+	}
+
+	// Send a SnapshotMsg with a transport-style error.
+	next, _ = m.Update(snapshot.SnapshotMsg{
+		Endpoint: model.EndpointID("seed"),
+		Snap:     model.Snapshot{At: at.Add(time.Second)},
+		Err:      &netErrStub{},
+	})
+	m = next.(Model)
+	if got := m.state.Endpoint(model.EndpointID("seed")).Status; got != model.EndpointUnreachable {
+		t.Errorf("after errored snapshot status = %v, want EndpointUnreachable", got)
+	}
+	if m.state.Endpoint(model.EndpointID("seed")).LastError == "" {
+		t.Errorf("expected LastError to be set after errored snapshot")
+	}
+}
+
+func TestUpdateSnapshotMsgWithoutErrorClearsLastError(t *testing.T) {
+	m := New()
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	// First push an errored snapshot so the endpoint records a LastError.
+	next, _ := m.Update(snapshot.SnapshotMsg{
+		Endpoint: model.EndpointID("seed"),
+		Snap:     model.Snapshot{At: at},
+		Err:      &netErrStub{},
+	})
+	m = next.(Model)
+	if m.state.Endpoint(model.EndpointID("seed")).LastError == "" {
+		t.Fatalf("setup: expected LastError after errored snapshot")
+	}
+	// Now a clean snapshot must clear LastError and set status OK.
+	next, _ = m.Update(snapshot.SnapshotMsg{
+		Endpoint: model.EndpointID("seed"),
+		Snap:     model.Snapshot{At: at.Add(time.Second)},
+	})
+	m = next.(Model)
+	e := m.state.Endpoint(model.EndpointID("seed"))
+	if e.Status != model.EndpointOK {
+		t.Errorf("after recovery status = %v, want EndpointOK", e.Status)
+	}
+	if e.LastError != "" {
+		t.Errorf("after recovery LastError = %q, want empty", e.LastError)
+	}
+}
+
+// netErrStub satisfies net.Error so ClassifyError treats it as unreachable.
+type netErrStub struct{}
+
+func (netErrStub) Error() string   { return "stub network failure" }
+func (netErrStub) Timeout() bool   { return false }
+func (netErrStub) Temporary() bool { return true }
+
 func TestViewIncludesAllTabLabels(t *testing.T) {
 	m := New()
 	m.width, m.height = 100, 30
