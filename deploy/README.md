@@ -37,6 +37,39 @@ host listens on `0.0.0.0:9171` and reports its bridge IP in its `peerinfo`
 response — workers dial that directly. Loopback addresses (`127.0.0.1`,
 `0.0.0.0`) are rewritten to the `seed` DNS name as a safety net.
 
+## Publishing worker ports for the TUI (`WORKER_PORTS=true`)
+
+By default only the seed publishes its HTTP API on the host (port 9181); the
+worker replicas keep their APIs container-internal. To point the TUI at a
+remote worker via `--endpoint NAME=URL`, you need that worker's HTTP API
+reachable from the host. Pass `WORKER_PORTS=true` to layer the
+`docker-compose.worker-ports.yml` overlay:
+
+```bash
+make scale-up SCALE=5 WORKER_PORTS=true
+```
+
+The overlay publishes each worker's port 9181 onto a host port in
+`BASE_WORKER_PORT..MAX_WORKER_PORT` (defaults `9182..9281`). Docker picks
+an unused port inside that window for each replica.
+
+After `scale-up`, the Makefile prints a pre-formatted block of `--endpoint`
+flags you can paste straight into the TUI invocation:
+
+```
+$ make scale-up SCALE=3 WORKER_PORTS=true
+  --endpoint w1=http://127.0.0.1:9182 \
+  --endpoint w2=http://127.0.0.1:9183 \
+  --endpoint w3=http://127.0.0.1:9184 \
+
+$ go run . \
+    --endpoint seed=http://127.0.0.1:9181 \
+    --endpoint w1=http://127.0.0.1:9182 \
+    --endpoint w2=http://127.0.0.1:9183
+```
+
+To inspect mappings later (or rebuild the snippet), run `make scale-ports`.
+
 ## Caveats
 
 - The compose stack uses `--no-keyring`, which means no encryption keys

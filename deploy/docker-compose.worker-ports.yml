@@ -1,0 +1,39 @@
+name: defra-control-scale
+
+# Worker-ports overlay: publishes each scaled `node` worker's HTTP API on
+# the host so the TUI can reach it via --endpoint.
+#
+# Compose assigns each replica an ordinal index (1..N). Docker maps each
+# container's port 9181 onto an unused host port using the BASE_WORKER_PORT
+# environment variable (default 9182) plus the index.
+#
+# Usage (via Makefile):
+#   make scale-up WORKER_PORTS=true                  # default base port 9182
+#   make scale-up WORKER_PORTS=true BASE_WORKER_PORT=9200
+#
+# Direct invocation:
+#   docker compose \
+#     -f deploy/docker-compose.yml \
+#     -f deploy/docker-compose.worker-ports.yml \
+#     up -d --scale node=5
+#
+# Then point the TUI at the published ports:
+#   go run . \
+#     --endpoint seed=http://127.0.0.1:9181 \
+#     --endpoint w1=http://127.0.0.1:9182 \
+#     --endpoint w2=http://127.0.0.1:9183
+#
+# Implementation note: docker compose does not natively interpolate the
+# replica index into the published port. We sidestep that by giving each
+# worker a wide host port range (BASE_WORKER_PORT..BASE_WORKER_PORT+50)
+# and letting compose pick an unused one inside that window. The
+# `make scale-up` target prints the resulting host ports so the operator
+# can copy/paste them into --endpoint flags.
+
+services:
+  node:
+    ports:
+      - target: 9181
+        published: "${BASE_WORKER_PORT:-9182}-${MAX_WORKER_PORT:-9281}"
+        protocol: tcp
+        mode: host
