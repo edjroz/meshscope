@@ -1,0 +1,137 @@
+package node
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/sourcenetwork/defradb/client"
+	"github.com/sourcenetwork/defradb/client/options"
+	"github.com/sourcenetwork/defradb/node"
+
+	"github.com/edjroz/defra-control/internal/snapshot"
+)
+
+type Config struct {
+	StorePath       string
+	Ephemeral       bool
+	P2PListen       []string
+	BootstrapPeers  []string
+	HTTPAddr        string
+	DisableHTTP     bool
+	DisableP2P      bool
+}
+
+type Embedded struct {
+	Node      *node.Node
+	startedAt time.Time
+}
+
+func Start(ctx context.Context, cfg Config) (*Embedded, error) {
+	if cfg.StorePath == "" && !cfg.Ephemeral {
+		return nil, errors.New("StorePath required unless Ephemeral is set")
+	}
+	if len(cfg.P2PListen) == 0 {
+		cfg.P2PListen = []string{"/ip4/0.0.0.0/tcp/9171"}
+	}
+
+	b := options.Node().
+		SetDisableP2P(cfg.DisableP2P).
+		SetDisableAPI(cfg.DisableHTTP)
+
+	store := b.Store()
+	if cfg.Ephemeral {
+		store = store.SetBadgerInMemory(true)
+	} else {
+		store = store.SetPath(cfg.StorePath)
+	}
+	b = store.Node()
+
+	if !cfg.DisableP2P {
+		b = b.P2P().
+			SetListenAddresses(cfg.P2PListen...).
+			SetBootstrapPeers(cfg.BootstrapPeers...).
+			Node()
+	}
+	if !cfg.DisableHTTP && cfg.HTTPAddr != "" {
+		b = b.HTTP().SetAddress(cfg.HTTPAddr).Node()
+	}
+
+	n, err := node.New(ctx, b)
+	if err != nil {
+		return nil, fmt.Errorf("node.New: %w", err)
+	}
+	if err := n.Start(ctx); err != nil {
+		return nil, fmt.Errorf("node.Start: %w", err)
+	}
+	return &Embedded{Node: n, startedAt: time.Now()}, nil
+}
+
+func (e *Embedded) Close(ctx context.Context) error {
+	if e == nil || e.Node == nil {
+		return nil
+	}
+	return e.Node.Close(ctx)
+}
+
+// PeerInfo implements snapshot.Source.
+func (e *Embedded) PeerInfo(ctx context.Context) (client.PeerInfo, error) {
+	addrs, err := e.Node.DB.PeerInfo(ctx)
+	if err != nil {
+		return client.PeerInfo{}, err
+	}
+	return client.PeerInfo{ID: extractPeerID(addrs), Addresses: addrs}, nil
+}
+
+// ConnectedPeers implements snapshot.Source.
+func (e *Embedded) ConnectedPeers(ctx context.Context) ([]snapshot.ConnectedPeer, error) {
+	addrs, err := e.Node.DB.ActivePeers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byPeer := map[string][]string{}
+	order := []string{}
+	for _, a := range addrs {
+		pid := extractPeerID([]string{a})
+		if pid == "" {
+			continue
+		}
+		if _, seen := byPeer[pid]; !seen {
+			order = append(order, pid)
+		}
+		byPeer[pid] = append(byPeer[pid], a)
+	}
+	out := make([]snapshot.ConnectedPeer, 0, len(order))
+	now := time.Now()
+	for _, pid := range order {
+		out = append(out, snapshot.ConnectedPeer{
+			PeerID:      pid,
+			Multiaddrs:  byPeer[pid],
+			ConnectedAt: now, // best-effort; DefraDB does not expose connect time
+		})
+	}
+	return out, nil
+}
+
+// GetAllReplicators implements snapshot.Source.
+func (e *Embedded) GetAllReplicators(ctx context.Context) ([]client.Replicator, error) {
+	return e.Node.DB.ListReplicators(ctx)
+}
+
+// GetAllP2PCollections implements snapshot.Source.
+func (e *Embedded) GetAllP2PCollections(ctx context.Context) ([]string, error) {
+	return e.Node.DB.ListP2PCollections(ctx)
+}
+
+// extractPeerID pulls the /p2p/<id> tail off the first multiaddr that has one.
+func extractPeerID(addrs []string) string {
+	for _, a := range addrs {
+		const marker = "/p2p/"
+		if i := strings.LastIndex(a, marker); i >= 0 {
+			return a[i+len(marker):]
+		}
+	}
+	return ""
+}
