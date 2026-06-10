@@ -98,10 +98,45 @@ func TestViewIncludesAllTabLabels(t *testing.T) {
 	m := New()
 	m.width, m.height = 100, 30
 	out := m.View()
-	for _, label := range []string{"Overview", "Peers", "Replicators", "Topology", "Events"} {
+	for _, label := range []string{"Overview", "Peers", "Replicators", "Topology", "Events", "Collections"} {
 		if !strings.Contains(out, label) {
 			t.Errorf("View() missing label %q", label)
 		}
+	}
+}
+
+func TestKey6SwitchesToCollectionsTab(t *testing.T) {
+	m := New()
+	next, _ := m.Update(keyMsg("6"))
+	if got := next.(Model).tab; got != tabCollections {
+		t.Errorf("after 6: tab = %d, want tabCollections (%d)", got, tabCollections)
+	}
+}
+
+func TestCollectionsTabShowsEmptyHintWhenNoCollections(t *testing.T) {
+	m := New()
+	m.width, m.height = 100, 30
+	next, _ := m.Update(keyMsg("6"))
+	out := next.(Model).View()
+	if !strings.Contains(out, "(empty)") {
+		t.Errorf("Collections tab missing (empty) hint; got:\n%s", out)
+	}
+}
+
+func TestCollectionsTabListsLocalP2PCollections(t *testing.T) {
+	m := New()
+	m.width, m.height = 100, 30
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	snap := model.Snapshot{
+		At:             at,
+		P2PCollections: []string{"User", "Post"},
+	}
+	next, _ := m.Update(snapshot.SnapshotMsg{Endpoint: model.LocalEndpoint, Snap: snap})
+	m = next.(Model)
+	next, _ = m.Update(keyMsg("6"))
+	out := next.(Model).View()
+	if !strings.Contains(out, "User") || !strings.Contains(out, "Post") {
+		t.Errorf("Collections tab missing collection names; got:\n%s", out)
 	}
 }
 
