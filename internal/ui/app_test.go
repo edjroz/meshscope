@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/edjroz/defra-control/internal/actions"
 	"github.com/edjroz/defra-control/internal/events"
 	"github.com/edjroz/defra-control/internal/model"
 	"github.com/edjroz/defra-control/internal/snapshot"
@@ -201,6 +202,127 @@ func TestPeersTabCKeyOpensConnectModal(t *testing.T) {
 	}
 	if m.modal.Title != "Connect peer" {
 		t.Errorf("modal title = %q, want Connect peer", m.modal.Title)
+	}
+}
+
+func TestPeersTabDKeyDisconnectsSelectedPeer(t *testing.T) {
+	r := &recordingActions{}
+	m := NewWithActions(r)
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	snap := model.Snapshot{
+		At: at,
+		Peers: []model.PeerView{
+			{PeerID: "alice", Multiaddr: "/ip4/1.1.1.1/tcp/9171/p2p/alice", ConnectedAt: at},
+			{PeerID: "bob", Multiaddr: "/ip4/2.2.2.2/tcp/9171/p2p/bob", ConnectedAt: at},
+		},
+	}
+	next, _ := m.Update(snapshot.SnapshotMsg{Endpoint: model.LocalEndpoint, Snap: snap})
+	m = next.(Model)
+	next, _ = m.Update(keyMsg("2"))
+	m = next.(Model)
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = next.(Model)
+	next, cmd := m.Update(keyMsg("d"))
+	m = next.(Model)
+	if cmd == nil {
+		t.Fatal("d on Peers tab returned no Cmd")
+	}
+	// Drain the cmd.
+	_ = cmd()
+	if len(r.disconnect) != 1 {
+		t.Fatalf("Disconnect calls = %d, want 1", len(r.disconnect))
+	}
+	if got := r.disconnect[0][0]; got != "/ip4/2.2.2.2/tcp/9171/p2p/bob" {
+		t.Errorf("Disconnect addr = %q, want bob's addr", got)
+	}
+}
+
+func TestReplicatorsTabAKeyOpensAddReplicatorModal(t *testing.T) {
+	r := &recordingActions{}
+	m := NewWithActions(r)
+	next, _ := m.Update(keyMsg("3"))
+	m = next.(Model)
+	next, _ = m.Update(keyMsg("a"))
+	m = next.(Model)
+	if m.modal == nil {
+		t.Fatal("a on Replicators tab: modal nil")
+	}
+	if len(m.modal.Fields) != 2 {
+		t.Errorf("AddReplicator modal fields = %d, want 2", len(m.modal.Fields))
+	}
+}
+
+func TestCollectionsTabSKeyOpensSubscribeModal(t *testing.T) {
+	r := &recordingActions{}
+	m := NewWithActions(r)
+	next, _ := m.Update(keyMsg("6"))
+	m = next.(Model)
+	next, _ = m.Update(keyMsg("s"))
+	m = next.(Model)
+	if m.modal == nil {
+		t.Fatal("s on Collections tab: modal nil")
+	}
+}
+
+func TestCollectionsTabUKeyUnsubscribesSelected(t *testing.T) {
+	r := &recordingActions{}
+	m := NewWithActions(r)
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	snap := model.Snapshot{
+		At:             at,
+		P2PCollections: []string{"User", "Post"},
+	}
+	next, _ := m.Update(snapshot.SnapshotMsg{Endpoint: model.LocalEndpoint, Snap: snap})
+	m = next.(Model)
+	next, _ = m.Update(keyMsg("6"))
+	m = next.(Model)
+	next, cmd := m.Update(keyMsg("u"))
+	_ = next
+	if cmd == nil {
+		t.Fatal("u on Collections returned no cmd")
+	}
+	_ = cmd()
+	if len(r.deleteP2P) != 1 || r.deleteP2P[0][0] != "User" {
+		t.Errorf("DeleteP2PCollections = %v, want [User]", r.deleteP2P)
+	}
+}
+
+func TestResultMsgAppendsEventAndStashesLastResult(t *testing.T) {
+	m := New()
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	next, cmd := m.Update(actions.ResultMsg{
+		Op: "connect", Endpoint: model.LocalEndpoint, OK: true, At: at,
+	})
+	m = next.(Model)
+	if m.lastResult == nil {
+		t.Fatal("lastResult nil after ResultMsg")
+	}
+	if !m.lastResult.OK {
+		t.Errorf("lastResult.OK = false, want true")
+	}
+	if got := len(m.state.Events); got != 1 {
+		t.Fatalf("Events len = %d, want 1", got)
+	}
+	if got := m.state.Events[0].Name; got != "connect" {
+		t.Errorf("event name = %q, want connect", got)
+	}
+	if cmd == nil {
+		t.Error("ResultMsg should return tea.Tick cmd for auto-clear")
+	}
+}
+
+func TestClearResultMsgWipesLastResult(t *testing.T) {
+	m := New()
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	next, _ := m.Update(actions.ResultMsg{Op: "x", OK: true, At: at})
+	m = next.(Model)
+	if m.lastResult == nil {
+		t.Fatal("setup: lastResult nil")
+	}
+	next, _ = m.Update(clearResultMsg{})
+	m = next.(Model)
+	if m.lastResult != nil {
+		t.Errorf("lastResult not cleared after clearResultMsg")
 	}
 }
 
