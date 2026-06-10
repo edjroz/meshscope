@@ -1,0 +1,7 @@
+/defra-control
+/defra-control-data/
+/scale-data/
+/defra-control.log
+*.test
+*.out
+.DS_Store
