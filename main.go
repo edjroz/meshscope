@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/sourcenetwork/corelog"
 
+	"github.com/edjroz/defra-control/internal/actions"
 	"github.com/edjroz/defra-control/internal/events"
 	"github.com/edjroz/defra-control/internal/model"
 	embed "github.com/edjroz/defra-control/internal/node"
@@ -85,7 +86,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	p := tea.NewProgram(ui.New(), tea.WithAltScreen(), tea.WithContext(ctx))
+	p := tea.NewProgram(
+		ui.NewWithActions(actions.NewEmbedded(e)),
+		tea.WithAltScreen(),
+		tea.WithContext(ctx),
+	)
 
 	go func() {
 		for msg := range listener.Messages() {
