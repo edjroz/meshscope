@@ -9,6 +9,7 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/ipfs/go-cid v0.6.1
 	github.com/libp2p/go-libp2p v0.48.0
+	github.com/sourcenetwork/corelog v0.0.9
 	github.com/sourcenetwork/defradb v0.20.0
 )
 
@@ -348,7 +349,6 @@ require (
 	github.com/sourcenetwork/corekv/leveldb v0.3.1 // indirect
 	github.com/sourcenetwork/corekv/memory v0.3.1 // indirect
 	github.com/sourcenetwork/corekv/namespace v0.3.1 // indirect
-	github.com/sourcenetwork/corelog v0.0.9 // indirect
 	github.com/sourcenetwork/go-libp2p-pubsub-rpc v0.0.14 // indirect
 	github.com/sourcenetwork/go-p2p v0.1.11 // indirect
 	github.com/sourcenetwork/goji v0.0.10 // indirect

@@ -1,0 +1,131 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/sourcenetwork/corelog"
+
+	"github.com/edjroz/defra-control/internal/events"
+	embed "github.com/edjroz/defra-control/internal/node"
+	"github.com/edjroz/defra-control/internal/snapshot"
+	"github.com/edjroz/defra-control/internal/ui"
+)
+
+type multiFlag []string
+
+func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(s string) error { *m = append(*m, s); return nil }
+
+func main() {
+	var (
+		storePath   = flag.String("store", "./defra-control-data", "badger store path (ignored if --ephemeral)")
+		ephemeral   = flag.Bool("ephemeral", false, "use in-memory badger; discard state on exit")
+		httpAddr    = flag.String("http", "127.0.0.1:9281", "embedded HTTP API bind address (--no-http to disable)")
+		disableHTTP = flag.Bool("no-http", false, "do not start the embedded HTTP API server")
+		disableP2P  = flag.Bool("no-p2p", false, "do not start the libp2p subsystem")
+		logLevel    = flag.String("log-level", "error", "log level for DefraDB output (error|warn|info|debug)")
+		logFile     = flag.String("log-file", "./defra-control.log", "redirect DefraDB log output here (TUI uses the terminal)")
+		tick        = flag.Duration("tick", 2*time.Second, "snapshot poll interval")
+	)
+	var p2pListen multiFlag
+	var bootstrap multiFlag
+	flag.Var(&p2pListen, "p2p-listen", "libp2p listen multiaddr (repeatable)")
+	flag.Var(&bootstrap, "bootstrap", "peer multiaddr to dial on startup (repeatable)")
+	flag.Parse()
+
+	if err := setupLogging(*logFile, *logLevel); err != nil {
+		fmt.Fprintf(os.Stderr, "log setup: %v\n", err)
+		os.Exit(1)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		cancel()
+	}()
+
+	cfg := embed.Config{
+		StorePath:      *storePath,
+		Ephemeral:      *ephemeral,
+		P2PListen:      p2pListen,
+		BootstrapPeers: bootstrap,
+		HTTPAddr:       *httpAddr,
+		DisableHTTP:    *disableHTTP,
+		DisableP2P:     *disableP2P,
+	}
+	e, err := embed.Start(ctx, cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "start defradb: %v\n", err)
+		os.Exit(1)
+	}
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer closeCancel()
+		_ = e.Close(closeCtx)
+	}()
+
+	listener := events.NewListener(e.Node.DB.Events(), 256)
+	if err := listener.Start(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "start listener: %v\n", err)
+		os.Exit(1)
+	}
+
+	p := tea.NewProgram(ui.New(), tea.WithAltScreen(), tea.WithContext(ctx))
+
+	go func() {
+		for msg := range listener.Messages() {
+			p.Send(msg)
+		}
+	}()
+
+	go func() {
+		// initial snapshot so the UI has something to paint immediately
+		p.Send(snapshot.Collect(ctx, e, time.Now()))
+		t := time.NewTicker(*tick)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-t.C:
+				p.Send(snapshot.Collect(ctx, e, now))
+			}
+		}
+	}()
+
+	if _, err := p.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "tui exited with error: %v\n", err)
+	}
+}
+
+func setupLogging(path, level string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	corelog.SetConfig(corelog.Config{
+		Level:        level,
+		Format:       "text",
+		Output:       path,
+		DisableColor: true,
+	})
+	log.SetOutput(f)
+	return nil
+}
