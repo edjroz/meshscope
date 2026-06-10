@@ -10,6 +10,7 @@ import (
 
 	"github.com/edjroz/defra-control/internal/events"
 	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/defra-control/internal/remote"
 	"github.com/edjroz/defra-control/internal/snapshot"
 )
 
@@ -63,6 +64,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.state = m.state.ApplySnapshot(msg.Endpoint, msg.Snap)
 		if msg.Identity.PeerID != "" {
 			m.state = m.state.SetIdentity(msg.Endpoint, msg.Identity)
+		}
+		// Classify any transport / HTTP-status error into an EndpointStatus
+		// so the Overview tab can render the right icon. A clean snapshot
+		// clears any prior error and snaps the endpoint back to OK.
+		if msg.Err != nil {
+			status := remote.ClassifyError(msg.Err)
+			if status == model.EndpointOK {
+				// classifier didn't recognize the error; still mark
+				// unreachable so the user sees that something broke.
+				status = model.EndpointUnreachable
+			}
+			m.state = m.state.SetEndpointStatus(msg.Endpoint, status, msg.Err.Error())
+		} else {
+			m.state = m.state.SetEndpointStatus(msg.Endpoint, model.EndpointOK, "")
 		}
 		return m, nil
 
