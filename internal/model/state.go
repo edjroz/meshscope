@@ -22,6 +22,11 @@ func (s ReplicatorStatus) String() string {
 
 const DefaultEventCap = 500
 
+type NodeIdentity struct {
+	PeerID     string
+	Multiaddrs []string
+}
+
 type EventEntry struct {
 	Name    string
 	At      time.Time
@@ -50,12 +55,18 @@ type Snapshot struct {
 }
 
 type State struct {
+	Identity       NodeIdentity
 	Peers          map[string]PeerView
 	Replicators    map[string]ReplicatorView
 	P2PCollections []string
 	Events         []EventEntry
 	EventCap       int
 	LastSnapshotAt time.Time
+}
+
+func (s State) SetIdentity(id NodeIdentity) State {
+	s.Identity = id
+	return s
 }
 
 func (s State) AppendEvent(e EventEntry) State {
