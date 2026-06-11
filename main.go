@@ -236,6 +236,40 @@ func main() {
 		})
 	}
 
+	// v0.0.7 Collections inline sample. Once per tick, fetch up to N
+	// document IDs from each --subscribed collection on the LOCAL node
+	// and send CollectionSampleMsg into the program. Only locally
+	// subscribed collections are sampled (remote endpoints would
+	// require their own GraphQL clients; out of scope for v0.0.7).
+	if len(subscribeCols) > 0 {
+		go func() {
+			fetch := func() {
+				for _, c := range subscribeCols {
+					sampleCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+					docs, err := e.SampleDocuments(sampleCtx, c, 5)
+					cancel()
+					p.Send(ui.CollectionSampleMsg{
+						Collection: c,
+						Docs:       docs,
+						Err:        err,
+						At:         time.Now(),
+					})
+				}
+			}
+			fetch() // immediate first sample
+			tk := time.NewTicker(*tick)
+			defer tk.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-tk.C:
+					fetch()
+				}
+			}
+		}()
+	}
+
 	// One snapshot goroutine per remote endpoint, mirroring the local one.
 	// Errors propagate through the SnapshotMsg.Err field; the reducer
 	// classifies them into EndpointStatus.

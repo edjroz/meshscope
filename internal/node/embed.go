@@ -129,6 +129,43 @@ func (e *Embedded) GetAllP2PCollections(ctx context.Context) ([]string, error) {
 	return e.Node.DB.ListP2PCollections(ctx)
 }
 
+// SampleDocuments returns up to `limit` document IDs from the named
+// collection on the local node. Used by the Collections tab's
+// inline-sample feature so the operator can confirm at a glance that
+// data is actually landing. Uses GraphQL ExecRequest because the
+// straight collection REST API doesn't expose listing with limit in
+// every DefraDB version.
+func (e *Embedded) SampleDocuments(ctx context.Context, collection string, limit int) ([]string, error) {
+	if limit <= 0 {
+		limit = 5
+	}
+	query := fmt.Sprintf("query { %s(limit: %d) { _docID } }", collection, limit)
+	result := e.Node.DB.ExecRequest(ctx, query)
+	if len(result.GQL.Errors) > 0 {
+		return nil, result.GQL.Errors[0]
+	}
+	// result.GQL.Data is `map[string]any{ collection: [{ _docID: ... }, ...] }`
+	dataMap, ok := result.GQL.Data.(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	rows, ok := dataMap[collection].([]any)
+	if !ok {
+		return nil, nil
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		row, ok := r.(map[string]any)
+		if !ok {
+			continue
+		}
+		if id, ok := row["_docID"].(string); ok {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
 // CollectionDefinitions implements snapshot.Source: returns a small
 // projection of the local node's full schema set so the Collections
 // tab can expand the selected row. Internal CollectionVersions carry

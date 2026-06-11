@@ -78,6 +78,29 @@ type Model struct {
 	// hint. Field name intentionally avoids `metrics` because Phase A
 	// claims that field name for its *metrics.Registry.
 	otelSamples *otel.Snapshot
+
+	// v0.0.7: latest document-id sample per collection on the local
+	// node, populated by CollectionSampleMsg. The Collections tab
+	// renders this under the selected row's schema so the operator can
+	// confirm data is actually landing.
+	collectionSamples map[string]CollectionSample
+}
+
+// CollectionSampleMsg delivers a freshly-fetched batch of document
+// IDs for one collection on the local node. Produced by main.go's
+// per-tick fetch goroutine (Phase C).
+type CollectionSampleMsg struct {
+	Collection string
+	Docs       []string
+	Err        error
+	At         time.Time
+}
+
+// CollectionSample is the Model's view of a delivered sample.
+type CollectionSample struct {
+	Docs []string
+	Err  error
+	At   time.Time
 }
 
 // New constructs a Model with no Actions adapters. Mutating keys
@@ -321,6 +344,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Name: "replicator-failure", At: msg.At,
 			Summary: fmt.Sprintf("%s doc=%s", msg.PeerID, msg.DocID),
 		})
+		return m, nil
+
+	case CollectionSampleMsg:
+		if m.collectionSamples == nil {
+			m.collectionSamples = map[string]CollectionSample{}
+		}
+		m.collectionSamples[msg.Collection] = CollectionSample{
+			Docs: append([]string(nil), msg.Docs...),
+			Err:  msg.Err,
+			At:   msg.At,
+		}
 		return m, nil
 
 	case otel.MetricsMsg:
@@ -681,7 +715,7 @@ func (m Model) View() string {
 	case tabEvents:
 		b.WriteString(viewEvents(m.state, bodyHeight))
 	case tabCollections:
-		b.WriteString(viewCollections(m.state, m.selectedRow[tabCollections]))
+		b.WriteString(viewCollections(m.state, m.selectedRow[tabCollections], m.collectionSamples))
 	case tabProgress:
 		b.WriteString(viewProgress(m, bodyHeight))
 	case tabMetrics:
@@ -798,7 +832,7 @@ func viewReplicators(s model.State, selected int) string {
 	return b.String()
 }
 
-func viewCollections(s model.State, selected int) string {
+func viewCollections(s model.State, selected int, samples map[string]CollectionSample) string {
 	cols := s.P2PCollections[model.LocalEndpoint]
 	if len(cols) == 0 {
 		return dimStyle.Render("(empty)\n")
@@ -808,12 +842,14 @@ func viewCollections(s model.State, selected int) string {
 	schemas := s.Schemas[model.LocalEndpoint]
 	for i, c := range cols {
 		fmt.Fprintf(&b, "%s%s\n", rowMarker(i, selected), c)
-		if i == selected {
-			def, ok := schemas[c]
-			if !ok || len(def.Fields) == 0 {
-				b.WriteString(dimStyle.Render("    (schema not loaded yet)\n"))
-				continue
-			}
+		if i != selected {
+			continue
+		}
+		// Schema fields.
+		def, ok := schemas[c]
+		if !ok || len(def.Fields) == 0 {
+			b.WriteString(dimStyle.Render("    (schema not loaded yet)\n"))
+		} else {
 			for _, f := range def.Fields {
 				kind := f.Kind
 				if kind == "" {
@@ -821,6 +857,21 @@ func viewCollections(s model.State, selected int) string {
 				}
 				fmt.Fprintf(&b, "    %-16s %s\n", f.Name, dimStyle.Render(kind))
 			}
+		}
+		// Document sample (v0.0.7). Only the selected row gets the
+		// sample render — keeps the tab readable when several
+		// collections are subscribed.
+		if sample, ok := samples[c]; ok {
+			if sample.Err != nil {
+				fmt.Fprintf(&b, "    %s\n", dimStyle.Render("(sample error: "+sample.Err.Error()+")"))
+			} else {
+				fmt.Fprintf(&b, "    %s\n", dimStyle.Render(fmt.Sprintf("%d docs (latest %d):", len(sample.Docs), len(sample.Docs))))
+				for _, id := range sample.Docs {
+					fmt.Fprintf(&b, "      %s\n", id)
+				}
+			}
+		} else {
+			fmt.Fprintf(&b, "    %s\n", dimStyle.Render("(sampling…)"))
 		}
 	}
 	return b.String()
