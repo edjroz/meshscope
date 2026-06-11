@@ -27,6 +27,16 @@ func TestIsAllowedMetric(t *testing.T) {
 		{"random_otelcol_metric", "otelcol_receiver_accepted_metric_points", false},
 		{"http_requests", "http_server_request_duration_seconds_bucket", false},
 		{"empty", "", false},
+
+		// v0.0.5: DefraDB's actual emitted set uses OTel runtime + libp2p
+		// rpc instrument names, not the legacy prometheus client ones.
+		// These four families were live-verified via curl :8889/metrics
+		// against the rig and need to surface in the Metrics tab.
+		{"otel_runtime_schedule", "go_schedule_duration_seconds", true},
+		{"rpc_inbound_messages", "rpc_inbound_messages_total", true},
+		{"rpc_outbound_requests", "rpc_outbound_requests_total", true},
+		{"rpc_outbound_errors", "rpc_outbound_request_errors_total", true},
+		{"rpc_inbound_latency", "rpc_inbound_request_latency_milliseconds", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
