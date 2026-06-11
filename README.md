@@ -162,6 +162,19 @@ Package roles:
   mesh; the underlying defradb-side cause is still unknown.
 - **Multi-endpoint auto-replicate** — `--auto-replicate-from "*"` to
   ask every registered endpoint to push, not just one.
+- **Streamer determinism across restarts** — v0.0.9 added a monotonic
+  per-call sequence so a single run never collides; the counter is
+  in-memory though, so the *next* run replays the same first-N docs
+  and dedups against them. Persist the counter (or seed it from
+  wall-clock) so consecutive restarts keep producing fresh content.
+- **Cross-session stale-replicator GC** — `--auto-replicate-from`
+  deletes any prior replicator on the remote whose target PeerID
+  matches the local node's *current* PeerID. PeerIDs from earlier
+  sessions don't match (libp2p port / keypair change on restart) and
+  pile up as dead Status=Inactive rows on the seed. Surface a
+  Replicators-tab "purge stale" action, or a `--gc-stale-replicators`
+  flag that scans the remote's list and removes any that fail to
+  dial.
 - **Auto-detect reachable multiaddr** — `pickReplicableMultiaddr` does
   a first-non-loopback pick; NAT-traversal / relay multiaddrs deserve
   smarter handling.
@@ -198,4 +211,4 @@ Package roles:
 
 ## License
 
-TBD.
+[MIT](./LICENSE) © 2026 Eduardo Diaz.

@@ -1,8 +1,13 @@
+/meshscope
+/meshscope-data/
 /defra-control
 /defra-control-data/
 /scale-data/
 /deploy/scale-data/
+/meshscope.log
 /defra-control.log
+/.git.bak/
+/streamer
 *.test
 *.out
 .DS_Store
