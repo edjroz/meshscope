@@ -36,6 +36,11 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
       OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
       OTEL_SERVICE_NAME: "seed"
+      # v0.0.7: per-instance label. DefraDB hardcodes service.name=DefraDB
+      # in its OTel resource, so we expose the container identity via
+      # OTEL_RESOURCE_ATTRIBUTES which the SDK merges into the resource.
+      # Static for seed since the container name is fixed.
+      OTEL_RESOURCE_ATTRIBUTES: "service.instance.id=seed"
     depends_on:
       otel-collector:
         condition: service_started
@@ -50,6 +55,14 @@ services:
       # exporter, so individual workers remain distinguishable when
       # needed; for the Metrics tab we lump them as "worker".
       OTEL_SERVICE_NAME: "worker"
+      # service.instance.id is set DYNAMICALLY at container start (see
+      # the node service's entrypoint in the base compose file) because
+      # docker scales node into node-1, node-2, … and we want each
+      # replica's hostname. The entrypoint prepends an `export` before
+      # exec'ing defradb. This env-block placeholder ensures the var
+      # exists even if the entrypoint forgets — defaults to the static
+      # 'worker' label which still differentiates from 'seed'.
+      OTEL_RESOURCE_ATTRIBUTES: "service.instance.id=worker"
     depends_on:
       otel-collector:
         condition: service_started

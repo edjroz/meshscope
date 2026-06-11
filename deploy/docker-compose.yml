@@ -68,6 +68,14 @@ services:
           exit 1
         fi
         echo "worker dialing $$ADDR"
+        # v0.0.7: stamp the container's hostname onto the OTel resource
+        # so the Metrics tab can pivot per-instance. If the otel overlay
+        # set a placeholder, we overwrite it; if not (no OTEL=true), the
+        # var is empty and defradb just sees no resource attributes,
+        # which is fine — telemetry stays off.
+        if [ -n "$$OTEL_EXPORTER_OTLP_ENDPOINT" ]; then
+          export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=$$(hostname)"
+        fi
         exec /defradb start \
           --url=0.0.0.0:9181 \
           --p2paddr=/ip4/0.0.0.0/tcp/9171 \
