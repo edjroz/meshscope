@@ -301,6 +301,17 @@ func setupAutoReplicate(
 		return
 	}
 
+	// Drop any prior replicator the remote has for our PeerID. The
+	// local node's libp2p port is OS-assigned (tcp/0) and changes on
+	// every restart, so a stale replicator from a previous session
+	// targets a dead address and silently fails to dial. DeleteReplicator
+	// is idempotent (succeeds with no-op if not present).
+	delCtx, delCancel := context.WithTimeout(ctx, 5*time.Second)
+	if err := remote.DeleteReplicator(delCtx, pi.ID, nil); err != nil {
+		log.Printf("auto-replicate: prior DeleteReplicator(%s) failed (probably none existed): %v", pi.ID, err)
+	}
+	delCancel()
+
 	repCtx, repCancel := context.WithTimeout(ctx, 10*time.Second)
 	defer repCancel()
 	if err := remote.AddReplicator(repCtx, []string{target}, collections); err != nil {
