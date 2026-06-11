@@ -43,18 +43,19 @@ endif
 
 # scale-ports prints the host port each worker landed on, formatted as
 # --endpoint flags so the operator can copy-paste them into the TUI.
+# Uses POSIX shell + grep + sed so it works on macOS's BSD awk (which
+# lacks gawk's match-capture syntax).
 scale-ports:
 	@docker ps --filter "label=com.docker.compose.project=defra-control-scale" \
 	  --filter "label=com.docker.compose.service=node" \
-	  --format '{{.Names}} {{.Ports}}' | awk '\
-	    { \
-	      match($$0, /0\.0\.0\.0:([0-9]+)->9181/, a); \
-	      if (a[1] != "") { \
-	        n=split($$1, parts, "-"); \
-	        idx=parts[n]; \
-	        printf "  --endpoint w%s=http://127.0.0.1:%s \\\n", idx, a[1] \
-	      } \
-	    }'
+	  --format '{{.Names}}|{{.Ports}}' \
+	| while IFS='|' read name ports; do \
+	    idx=$${name##*-}; \
+	    port=$$(printf '%s\n' "$$ports" | grep -oE '0\.0\.0\.0:[0-9]+->9181' | head -n1 | sed -E 's/.*:([0-9]+).*/\1/'); \
+	    if [ -n "$$port" ]; then \
+	      printf "  --endpoint w%s=http://127.0.0.1:%s \\\\\n" "$$idx" "$$port"; \
+	    fi; \
+	  done
 
 scale-down:
 	$(COMPOSE) down
