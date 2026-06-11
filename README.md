@@ -44,13 +44,22 @@ go run . \
   --endpoint seed=http://127.0.0.1:9181 \
   --schemas-dir deploy/schemas \
   --subscribe User,Post,Sensor,Event \
+  --auto-replicate-from seed \
   $(make -s scale-ports)
 ```
 
-`--schemas-dir` adds the demo `*.graphql` to the local node before
-`--subscribe` runs, since each DefraDB instance has its own schema
-registry. Without it, the subscribe call would error with
-"collection not found".
+Flag intent:
+- `--schemas-dir` adds the demo `*.graphql` to the local node so
+  `--subscribe` can find them. Each DefraDB instance has its own
+  schema registry; the streamer-seeder only adds them to seed.
+- `--subscribe` joins the local node to the four collections' P2P
+  topics. Required for the Progress + Events tabs to receive merge
+  events.
+- `--auto-replicate-from seed` asks the seed (via its HTTP API) to
+  `AddReplicator` targeting the local node's libp2p multiaddr for
+  those collections. Push-based; deterministic. Without it the demo
+  relies on gossipsub mesh formation which has been observed to
+  silently not graft local into seed's topic mesh.
 
 After ~30 seconds:
 
@@ -123,6 +132,14 @@ Package roles:
 
 ## Future goals
 
+- **Gossipsub investigation** — `--auto-replicate-from` works around an
+  observed flake where local doesn't graft into seed's gossipsub topic
+  mesh; the underlying defradb-side cause is still unknown.
+- **Multi-endpoint auto-replicate** — `--auto-replicate-from "*"` to
+  ask every registered endpoint to push, not just one.
+- **Auto-detect reachable multiaddr** — `pickReplicableMultiaddr` does
+  a first-non-loopback pick; NAT-traversal / relay multiaddrs deserve
+  smarter handling.
 - **Per-endpoint Progress** — the Progress tab currently shows only the
   local endpoint's view. A more architectural fix is per-endpoint
   GraphQL doc-count polling so remote endpoints' rates appear too.

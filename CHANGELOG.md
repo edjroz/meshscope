@@ -6,13 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.0.6] - 2026-06-10
 ### Added
-- `--schemas-dir PATH` flag — reads every `.graphql` in the directory
-  and adds it to the LOCAL node's schema on startup, before
-  `--subscribe` runs. Closes a v0.0.5 hole where `--subscribe User`
-  would fail with "collection not found" because the streamer-seeder
-  only added schemas to the seed, not to each consumer node. Demo
-  flow now passes `--schemas-dir deploy/schemas`.
+- `--auto-replicate-from NAME` flag — references an `--endpoint NAME`
+  and asks that remote to `AddReplicator` targeting the local node's
+  multiaddr for the `--subscribe` collections on startup. Replaces
+  reliance on gossipsub mesh formation in the demo flow; push-based,
+  deterministic. Recommended:
+  `--auto-replicate-from seed`.
+- `--schemas-dir PATH` flag (rolled in from the v0.0.5 follow-up) —
+  reads every `.graphql` in the directory and adds it to the LOCAL
+  node's schema on startup, before `--subscribe` runs. Closes a hole
+  where `--subscribe User` would fail with "collection not found"
+  because the streamer-seeder only added schemas to the seed.
+- Listener emits one log line per event the local bus delivers
+  (`events: bus delivered <name>`), so future "Events tab empty"
+  reports can diagnose themselves with `grep` on `defra-control.log`.
+- Startup banner: `local node: peerID=… listen=[…] subscribed=[…]
+  auto-replicate-from="…"` after embed.Start + subscribe + auto-
+  replicate finish.
+- Streamer's `schemas` subcommand also calls `AddP2PCollections` on
+  the same endpoint so the publisher (seed) actually broadcasts on
+  writes — without it the seed wrote docs locally but never
+  published.
+
+### Fixed
+- Events / Progress tabs no longer empty in the documented demo
+  flow. The previous gossipsub-only path occasionally failed to
+  graft local into the seed's topic mesh; the explicit push
+  replicator path is the spine of the demo now.
+- Events tab empty-state hint now points the user at the
+  `events: bus delivered` log line and the `--auto-replicate-from`
+  flag.
 
 ## [0.0.5] - 2026-06-10
 ### Added
