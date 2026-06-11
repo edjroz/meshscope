@@ -65,6 +65,37 @@ func TestPeerDisplayResolvesEndpointLabel(t *testing.T) {
 	}
 }
 
+// TestDrawEdgeUsesUniformRunePerEdge proves the renderer picks one rune
+// from the edge's overall (dx, dy) and applies it to every cell — the
+// fix for the user's "broken line" complaint where near-vertical edges
+// were a mixed ─/╱/│ stair pattern from per-step rune choice. The test
+// drives drawEdge directly with a near-vertical delta and asserts the
+// only rune that appears in the filled cells is │.
+func TestDrawEdgeUsesUniformRunePerEdge(t *testing.T) {
+	g := newRGrid(20, 30)
+	// Near-vertical edge: dx=2, dy=20 -> overall vertical.
+	g.drawEdge(5, 1, 7, 21)
+
+	saw := map[rune]int{}
+	for _, row := range g.cells {
+		for _, r := range row {
+			if r != ' ' {
+				saw[r]++
+			}
+		}
+	}
+	if saw['│'] == 0 {
+		t.Fatalf("expected │ runes for a near-vertical edge; saw %v", saw)
+	}
+	// No other line runes — ─, ╱, ╲ would mean we picked per-step again.
+	for _, bad := range []rune{'─', '╱', '╲'} {
+		if saw[bad] > 0 {
+			t.Errorf("near-vertical edge contains %q (%d times); want only │\n  saw: %v",
+				bad, saw[bad], saw)
+		}
+	}
+}
+
 // TestRenderTopologyElidesKnownPeerToHubEdge proves the structural fix
 // the user asked for after seeing a "circle of IDs" in the 15-node case:
 // when a peer's PeerID matches some endpoint we already render as a hub,
