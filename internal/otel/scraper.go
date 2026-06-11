@@ -6,14 +6,153 @@
 package otel
 
 import (
+	"context"
+	"fmt"
 	"io"
+	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	dto "github.com/prometheus/client_model/go"
 	"github.com/prometheus/common/expfmt"
 	"github.com/prometheus/common/model"
 )
+
+// DefaultScrapeURL is the loopback Prometheus endpoint the
+// otel-collector exposes when launched via `docker compose -f
+// docker-compose.yml -f docker-compose.otel.yml up`.
+const DefaultScrapeURL = "http://127.0.0.1:8889/metrics"
+
+// DefaultTimeout caps a single Fetch's HTTP request. We default short
+// because the TUI is on the same host as the collector — anything
+// longer than a couple seconds is the collector being dead, not slow.
+const DefaultTimeout = 2 * time.Second
+
+// Scraper polls a Prometheus-format endpoint and emits MetricsMsg
+// values. It is safe to construct once and call Fetch many times from
+// the same goroutine; it is NOT safe to call Fetch concurrently with
+// itself (the http.Client is shared but the snapshot it builds is
+// per-call).
+type Scraper struct {
+	URL     string
+	Client  *http.Client
+	Timeout time.Duration
+}
+
+// NewScraper returns a Scraper pointed at url. A zero timeout means
+// "use DefaultTimeout"; pass a small value (e.g. 50ms) in tests.
+func NewScraper(url string, timeout time.Duration) *Scraper {
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	return &Scraper{
+		URL:     url,
+		Client:  &http.Client{Timeout: timeout},
+		Timeout: timeout,
+	}
+}
+
+// Fetch performs one HTTP GET against s.URL, parses the body, and
+// returns a MetricsMsg. Any transport, status, or parse error is
+// folded into MetricsMsg.Err — Fetch never panics and never returns a
+// nil Samples slice on success.
+func (s *Scraper) Fetch(now time.Time) MetricsMsg {
+	ctx, cancel := context.WithTimeout(context.Background(), s.Timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL, nil)
+	if err != nil {
+		return MetricsMsg{ScrapedAt: now, Err: err}
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return MetricsMsg{ScrapedAt: now, Err: err}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return MetricsMsg{ScrapedAt: now, Err: fmt.Errorf("scrape %s: HTTP %d", s.URL, resp.StatusCode)}
+	}
+	samples, err := Parse(resp.Body)
+	if err != nil {
+		return MetricsMsg{ScrapedAt: now, Err: fmt.Errorf("parse %s: %w", s.URL, err)}
+	}
+	for i := range samples {
+		samples[i].At = now
+	}
+	return MetricsMsg{Samples: samples, ScrapedAt: now}
+}
+
+// Snapshot is the latest scraper state the UI Model reads. The
+// scraper goroutine owns the only writer, but readers (the Update
+// reducer + View) may race with it, so we guard with a mutex.
+type Snapshot struct {
+	mu        sync.RWMutex
+	samples   []Sample
+	scrapedAt time.Time
+	err       error
+	url       string
+}
+
+// NewSnapshot returns an empty Snapshot tagged with the scrape URL
+// (used by the empty-state hint).
+func NewSnapshot(url string) *Snapshot {
+	return &Snapshot{url: url}
+}
+
+// URL returns the configured scrape URL for empty-state rendering.
+func (s *Snapshot) URL() string {
+	if s == nil {
+		return ""
+	}
+	return s.url
+}
+
+// Apply stores the latest MetricsMsg. A successful scrape replaces
+// samples; a failure keeps the prior samples but records err so the
+// UI can paint a hint without losing the last-known values.
+func (s *Snapshot) Apply(msg MetricsMsg) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.scrapedAt = msg.ScrapedAt
+	s.err = msg.Err
+	if msg.Err == nil {
+		s.samples = msg.Samples
+	}
+}
+
+// Read returns a defensive copy of the snapshot state.
+func (s *Snapshot) Read() (samples []Sample, scrapedAt time.Time, err error) {
+	if s == nil {
+		return nil, time.Time{}, nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Sample, len(s.samples))
+	copy(out, s.samples)
+	return out, s.scrapedAt, s.err
+}
+
+// Run polls s.URL every interval until ctx is cancelled, feeding each
+// MetricsMsg through emit. The first scrape happens immediately so
+// the UI has something to render on tab switch without waiting a full
+// tick.
+func (s *Scraper) Run(ctx context.Context, interval time.Duration, emit func(MetricsMsg)) {
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	emit(s.Fetch(time.Now()))
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			emit(s.Fetch(now))
+		}
+	}
+}
+
 
 // Sample is the single (metric, label-set) → value tuple the Metrics
 // tab renders. Endpoint is derived from the Prometheus
