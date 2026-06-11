@@ -59,6 +59,31 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
+// endpointByPeerID returns a map from a known endpoint's PeerID to its
+// Endpoint value. Endpoints whose snapshot has not yet populated an
+// Identity.PeerID (e.g. an unreachable remote) are skipped.
+func endpointByPeerID(state model.State) map[string]model.Endpoint {
+	out := make(map[string]model.Endpoint, len(state.Endpoints))
+	for _, e := range state.Endpoints {
+		if e.Identity.PeerID != "" {
+			out[e.Identity.PeerID] = e
+		}
+	}
+	return out
+}
+
+// peerDisplay is the canonical "what should we show for this peer id"
+// helper. Known endpoints get their friendly label (e.g. "w1"); unknown
+// peers fall back to the truncated PeerID. The boolean lets the layout
+// elide known peers as hub-to-hub edges rather than placing them as
+// separate nodes.
+func peerDisplay(state model.State, peerID string) (string, bool) {
+	if e, ok := endpointByPeerID(state)[peerID]; ok {
+		return e.Label, true
+	}
+	return shortPeer(peerID), false
+}
+
 func shortPeer(id string) string {
 	r := []rune(id)
 	if len(r) <= 10 {
