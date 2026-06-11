@@ -129,6 +129,20 @@ func (e *Embedded) GetAllP2PCollections(ctx context.Context) ([]string, error) {
 	return e.Node.DB.ListP2PCollections(ctx)
 }
 
+// ExecQuery runs an arbitrary GraphQL query / mutation against the
+// local node. Used by the v0.0.8 free-form query overlay. The shape
+// mirrors actions.Querier so the UI can mock it; we surface
+// data + gqlErrors separately so the renderer can format them
+// distinctly without re-parsing.
+func (e *Embedded) ExecQuery(ctx context.Context, query string) (any, []string, error) {
+	result := e.Node.DB.ExecRequest(ctx, query)
+	var gqlErrs []string
+	for _, gqlErr := range result.GQL.Errors {
+		gqlErrs = append(gqlErrs, gqlErr.Error())
+	}
+	return result.GQL.Data, gqlErrs, nil
+}
+
 // SampleDocuments returns up to `limit` document IDs from the named
 // collection on the local node. Used by the Collections tab's
 // inline-sample feature so the operator can confirm at a glance that

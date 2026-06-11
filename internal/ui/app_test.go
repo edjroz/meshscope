@@ -102,6 +102,77 @@ func TestPageDownScrollsActiveTabViewport(t *testing.T) {
 	}
 }
 
+// fakeQuerier records calls and returns canned results. The UI's
+// query overlay uses it to populate the result viewport without
+// touching a real defradb.
+type fakeQuerier struct {
+	called   []string
+	data     any
+	gqlErrs  []string
+	err      error
+}
+
+func (f *fakeQuerier) ExecQuery(_ context.Context, q string) (any, []string, error) {
+	f.called = append(f.called, q)
+	return f.data, f.gqlErrs, f.err
+}
+
+// TestQueryOverlayOpensAndSubmits: pressing '?' opens the overlay;
+// typing a query and dispatching the submit triggers the Querier
+// and renders the result.
+func TestQueryOverlayOpensAndSubmits(t *testing.T) {
+	q := &fakeQuerier{
+		data: map[string]any{"User": []any{
+			map[string]any{"_docID": "bafy-1"},
+			map[string]any{"_docID": "bafy-2"},
+		}},
+	}
+	m := New().WithQuerier(q)
+	m.width, m.height = 100, 30
+
+	// '?' opens the overlay.
+	next, _ := m.Update(keyMsg("?"))
+	m = next.(Model)
+	if m.query == nil {
+		t.Fatal("expected query overlay to be open after '?'")
+	}
+	// Set the query content directly (textarea typing is exercised by
+	// bubbles/textarea itself) and submit.
+	m.query.SetInput("query { User { _docID } }")
+	next, _ = m.Update(QuerySubmitMsg{})
+	m = next.(Model)
+
+	if len(q.called) != 1 {
+		t.Fatalf("Querier.ExecQuery called %d times, want 1", len(q.called))
+	}
+	if q.called[0] != "query { User { _docID } }" {
+		t.Errorf("ExecQuery query = %q, want pre-filled value", q.called[0])
+	}
+	out := stripANSI(m.View())
+	for _, want := range []string{"bafy-1", "bafy-2"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("overlay output missing %q; got:\n%s", want, out)
+		}
+	}
+}
+
+// TestQueryOverlayEscDismisses: pressing esc closes the overlay and
+// returns the user to the underlying tab body.
+func TestQueryOverlayEscDismisses(t *testing.T) {
+	m := New().WithQuerier(&fakeQuerier{})
+	m.width, m.height = 100, 30
+	next, _ := m.Update(keyMsg("?"))
+	m = next.(Model)
+	if m.query == nil {
+		t.Fatal("overlay should be open")
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(Model)
+	if m.query != nil {
+		t.Errorf("esc should dismiss overlay; still open")
+	}
+}
+
 func TestMouseClickOnTabBarSwitchesTab(t *testing.T) {
 	m := New()
 	m.width, m.height = 140, 30
