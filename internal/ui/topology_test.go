@@ -20,6 +20,44 @@ func mkState(peerIDs ...string) model.State {
 	return s
 }
 
+// TestRenderTopologyAppliesColors enriches the topology view with lipgloss
+// styling: the local hub, remote hubs, shared peers, and replicator-target
+// peers each carry their own ANSI escape sequence so the user can read the
+// mesh at a glance.
+func TestRenderTopologyAppliesColors(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	state := model.State{}.
+		SetIdentity(model.LocalEndpoint, model.NodeIdentity{PeerID: "12D3KooWLocalSelf"}).
+		SetIdentity(model.EndpointID("seed"), model.NodeIdentity{PeerID: "12D3KooWSeedSelf"}).
+		ApplySnapshot(model.LocalEndpoint, model.Snapshot{
+			At: at,
+			Peers: []model.PeerView{
+				{PeerID: "12D3KooWShared"},
+				{PeerID: "12D3KooWLocalOnly"},
+			},
+			Replicators: []model.ReplicatorView{
+				{PeerID: "12D3KooWShared", Collections: []string{"User"}, Status: model.ReplicatorActive},
+			},
+		}).
+		ApplySnapshot(model.EndpointID("seed"), model.Snapshot{
+			At:    at,
+			Peers: []model.PeerView{{PeerID: "12D3KooWShared"}, {PeerID: "12D3KooWSeedOnly"}},
+		})
+
+	out := RenderTopology(140, 24, state)
+
+	// At least one ANSI escape must be present — the renderer is now coloured.
+	if !strings.Contains(out, "\x1b[") {
+		t.Fatalf("colored topology missing any ANSI escape:\n%s", out)
+	}
+	// The replicator marker (★) must appear in the canvas so users can see
+	// which peers are replication targets without scanning the Replicators
+	// tab.
+	if !strings.Contains(out, "★") {
+		t.Errorf("replicator-target peer should be marked with ★; got:\n%s", out)
+	}
+}
+
 func TestRenderTopologyEmptyShowsEmptyHint(t *testing.T) {
 	out := RenderTopology(80, 20, mkState())
 	if !strings.Contains(strings.ToLower(out), "no peers") {
