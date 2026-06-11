@@ -6,12 +6,58 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/lipgloss"
+
 	"github.com/edjroz/defra-control/internal/model"
 )
 
 const narrowThreshold = 60
 
+// Topology palette. Pulled out as vars so a future --theme flag can override.
+var (
+	hubLocalStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("14")).Bold(true) // cyan, our own node
+	hubOKStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("10")).Bold(true) // green
+	hubStaleStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("11")).Bold(true) // yellow
+	hubBadStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Bold(true)  // red
+	peerExclusiveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("7"))             // light gray
+	peerSharedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("4")).Bold(true)  // blue — bridges hubs
+	peerReplStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("13")).Bold(true) // magenta — replicator target
+	edgeStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))             // dim gray
+)
+
 func visibleLen(s string) int { return utf8.RuneCountInString(s) }
+
+// visualWidth returns the rendered cell width of a string, i.e. its rune
+// count with ANSI escape sequences excluded. The layout code uses
+// visibleLen because it works on uncolored labels; tests and any
+// post-render width assertions should use this instead.
+func visualWidth(s string) int { return utf8.RuneCountInString(stripANSI(s)) }
+
+// stripANSI removes CSI escape sequences of the form "\x1b[...<letter>".
+// Good enough for the simple foreground/background/style codes lipgloss
+// emits; sufficient for width arithmetic in tests.
+func stripANSI(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	i := 0
+	for i < len(s) {
+		if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '[' {
+			j := i + 2
+			for j < len(s) {
+				c := s[j]
+				j++
+				if (c >= 0x40 && c <= 0x7e) {
+					break
+				}
+			}
+			i = j
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
 
 func shortPeer(id string) string {
 	r := []rune(id)
@@ -25,8 +71,6 @@ func RenderTopology(width, height int, state model.State) string {
 	if width < narrowThreshold {
 		return renderVertical(width, state)
 	}
-	// N=1 (just the local endpoint, or one endpoint period): keep the v0.0.1
-	// single-star renderer — it is the regression baseline.
 	if len(state.Endpoints) <= 1 {
 		return renderStar(width, height, state)
 	}
@@ -54,7 +98,7 @@ func renderStar(width, height int, state model.State) string {
 	if height < 8 {
 		height = 8
 	}
-	grid := newGrid(width, height)
+	g := newRGrid(width, height)
 
 	cx, cy := width/2, height/2
 	selfLbl := "◆ " + shortPeer(state.LocalIdentity().PeerID)
@@ -62,9 +106,9 @@ func renderStar(width, height int, state model.State) string {
 	peers := sortedPeerIDs(state.Peers[model.LocalEndpoint])
 	if len(peers) == 0 {
 		empty := "(no peers connected)"
-		placeLabel(grid, cx-visibleLen(empty)/2, cy-1, empty)
-		placeLabel(grid, cx-visibleLen(selfLbl)/2, cy+1, selfLbl)
-		return gridToString(grid)
+		g.place(cx-visibleLen(empty)/2, cy-1, empty, nil)
+		g.place(cx-visibleLen(selfLbl)/2, cy+1, selfLbl, &hubLocalStyle)
+		return g.String()
 	}
 
 	radiusX := float64(cx) - 12
@@ -76,46 +120,52 @@ func renderStar(width, height int, state model.State) string {
 		radiusY = 3
 	}
 
+	replTargets := replicatorTargets(state)
+
 	for i, p := range peers {
 		angle := 2*math.Pi*float64(i)/float64(len(peers)) - math.Pi/2
 		x := cx + int(math.Round(math.Cos(angle)*radiusX))
 		y := cy + int(math.Round(math.Sin(angle)*radiusY))
 		x = clamp(x, 0, width-1)
 		y = clamp(y, 0, height-1)
-		drawEdge(grid, cx, cy, x, y)
+		g.drawEdge(cx, cy, x, y)
 		lbl := shortPeer(p)
-		placeLabel(grid, x-visibleLen(lbl)/2, y, lbl)
+		if _, ok := replTargets[p]; ok {
+			lbl = "★ " + lbl
+			g.place(x-visibleLen(lbl)/2, y, lbl, &peerReplStyle)
+		} else {
+			g.place(x-visibleLen(lbl)/2, y, lbl, &peerExclusiveStyle)
+		}
 	}
-	placeLabel(grid, cx-visibleLen(selfLbl)/2, cy, selfLbl)
-	return gridToString(grid)
+	g.place(cx-visibleLen(selfLbl)/2, cy, selfLbl, &hubLocalStyle)
+	return g.String()
 }
 
 // renderMultiHub draws N hubs (one per endpoint) on a regular N-gon and
 // places each peer at the centroid of the endpoints that see it. Peers
 // observed by multiple hubs gravitate to the canvas centre; single-endpoint
-// peers cluster near their hub. Same-centroid peers are spread on a short
-// arc, sorted by peer id, for a deterministic layout.
+// peers cluster near their hub. Each (hub, peer-group) emits ONE edge to
+// the group's centroid — not one per peer — so visually-coincident peers
+// no longer produce stacked, offset parallel lines.
 func renderMultiHub(width, height int, state model.State) string {
-	// Narrow multi-hub fallback: below 80 cols, render an endpoint-grouped
-	// vertical list rather than try to fit hubs on a tiny canvas.
 	if width < 80 {
 		return renderMultiHubNarrow(width, state)
 	}
 	if height < 10 {
 		height = 10
 	}
-	grid := newGrid(width, height)
+	g := newRGrid(width, height)
 
 	cx, cy := width/2, height/2
-	outerRadius := float64(cy) - 2
-	if outerRadius < 4 {
-		outerRadius = 4
+
+	// Tighter layout than v0.0.3 — clamp the X radius so hubs do not get
+	// stranded in the corners of wide terminals with most of the canvas
+	// empty between them.
+	radiusX := math.Min(float64(cy)*2.2, float64(cx)*0.42)
+	if radiusX < 8 {
+		radiusX = 8
 	}
-	radiusX := outerRadius * 1.6
-	if radiusX > float64(cx)-8 {
-		radiusX = float64(cx) - 8
-	}
-	radiusY := outerRadius * 1.0
+	radiusY := math.Min(float64(cy)*0.85, float64(cy)-2)
 	if radiusY < 3 {
 		radiusY = 3
 	}
@@ -153,7 +203,7 @@ func renderMultiHub(width, height int, state model.State) string {
 	}
 
 	// Group peers by their owner-set so same-centroid peers share an arc.
-	groups := map[string][]string{} // key -> sorted peer ids
+	groups := map[string][]string{}
 	keyOwners := map[string][]model.EndpointID{}
 	for pid, eps := range peerOwners {
 		sort.Slice(eps, func(i, j int) bool { return eps[i] < eps[j] })
@@ -165,21 +215,16 @@ func renderMultiHub(width, height int, state model.State) string {
 		sort.Strings(groups[k])
 	}
 
-	// Sort keys deterministically so the renderer is reproducible.
 	keys := make([]string, 0, len(groups))
 	for k := range groups {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 
-	// Place peer positions: centroid of the group's hubs, with same-centroid
-	// peers fanned on a small arc.
-	type peerPos struct {
-		pid string
-		x   int
-		y   int
-	}
-	peerPositions := map[string]peerPos{}
+	// Group centroids — one (x, y) per group, used both for laying out the
+	// peers AND for the single edge that each owning hub draws.
+	type centroid struct{ x, y float64 }
+	groupCentroid := map[string]centroid{}
 	for _, k := range keys {
 		eps := keyOwners[k]
 		var sx, sy float64
@@ -190,11 +235,6 @@ func renderMultiHub(width, height int, state model.State) string {
 		}
 		cxc := sx / float64(len(eps))
 		cyc := sy / float64(len(eps))
-		// If a peer is exclusive to a single endpoint, its centroid IS the
-		// hub position — which collides with the hub label. Nudge it toward
-		// the canvas centre along the hub→centre vector so it sits between
-		// the hub and the middle of the canvas (and only that hub draws an
-		// edge to it).
 		if len(eps) == 1 {
 			dx := float64(cx) - cxc
 			dy := float64(cy) - cyc
@@ -205,37 +245,51 @@ func renderMultiHub(width, height int, state model.State) string {
 				cyc += dy / d * step
 			}
 		}
+		groupCentroid[k] = centroid{cxc, cyc}
+	}
+
+	type peerPos struct{ x, y int }
+	peerPositions := map[string]peerPos{}
+	for _, k := range keys {
+		c := groupCentroid[k]
 		members := groups[k]
 		if len(members) == 1 {
-			peerPositions[members[0]] = peerPos{members[0],
-				clamp(int(math.Round(cxc)), 0, width-1),
-				clamp(int(math.Round(cyc)), 0, height-1)}
+			peerPositions[members[0]] = peerPos{
+				clamp(int(math.Round(c.x)), 0, width-1),
+				clamp(int(math.Round(c.y)), 0, height-1),
+			}
 			continue
 		}
-		// Fan on a circle of radius proportional to group size and how far
-		// off the centroid is from the canvas centre.
 		arc := math.Min(4.0, float64(len(members)))
 		for i, pid := range members {
 			angle := 2*math.Pi*float64(i)/float64(len(members)) - math.Pi/2
-			x := int(math.Round(cxc + math.Cos(angle)*arc*1.5))
-			y := int(math.Round(cyc + math.Sin(angle)*arc*0.7))
-			peerPositions[pid] = peerPos{pid,
+			x := int(math.Round(c.x + math.Cos(angle)*arc*1.5))
+			y := int(math.Round(c.y + math.Sin(angle)*arc*0.7))
+			peerPositions[pid] = peerPos{
 				clamp(x, 0, width-1),
-				clamp(y, 0, height-1)}
+				clamp(y, 0, height-1),
+			}
 		}
 	}
 
-	// Draw edges first so labels overwrite them.
-	for pid, pp := range peerPositions {
-		for _, eid := range peerOwners[pid] {
+	// One edge per (hub, group), not per (hub, peer). The previous algorithm
+	// drew N×M edges between an N-hub mesh and M peers in the same group;
+	// rounding meant adjacent edges sat in slightly offset rows and produced
+	// the stacked-horizontal-lines artifact. Collapsing to a single edge per
+	// group eliminates that.
+	for _, k := range keys {
+		c := groupCentroid[k]
+		tx := clamp(int(math.Round(c.x)), 0, width-1)
+		ty := clamp(int(math.Round(c.y)), 0, height-1)
+		for _, eid := range keyOwners[k] {
 			h := hubByID[eid]
-			drawEdge(grid, h.x, h.y, pp.x, pp.y)
+			g.drawEdge(h.x, h.y, tx, ty)
 		}
 	}
 
-	// Place peer markers / labels. Labels only at width>=100 (per spec).
+	replTargets := replicatorTargets(state)
 	labelPeers := width >= 100
-	// Iterate in sorted order for determinism.
+
 	pids := make([]string, 0, len(peerPositions))
 	for pid := range peerPositions {
 		pids = append(pids, pid)
@@ -243,25 +297,72 @@ func renderMultiHub(width, height int, state model.State) string {
 	sort.Strings(pids)
 	for _, pid := range pids {
 		pp := peerPositions[pid]
+		shared := len(peerOwners[pid]) > 1
+		_, isRepl := replTargets[pid]
+
+		var style *lipgloss.Style
+		switch {
+		case isRepl:
+			style = &peerReplStyle
+		case shared:
+			style = &peerSharedStyle
+		default:
+			style = &peerExclusiveStyle
+		}
+
 		if labelPeers {
 			lbl := shortPeer(pid)
-			placeLabel(grid, pp.x-visibleLen(lbl)/2, pp.y, lbl)
+			if isRepl {
+				lbl = "★ " + lbl
+			}
+			g.place(pp.x-visibleLen(lbl)/2, pp.y, lbl, style)
 		} else {
-			placeLabel(grid, pp.x, pp.y, "•")
+			marker := "•"
+			if isRepl {
+				marker = "★"
+			}
+			g.place(pp.x, pp.y, marker, style)
 		}
 	}
 
 	// Hubs always labelled, drawn last so they win over edges.
 	for _, h := range hubs {
 		lbl := "◆ " + h.ep.Label
-		placeLabel(grid, h.x-visibleLen(lbl)/2, h.y, lbl)
+		style := hubStyleFor(h.ep)
+		g.place(h.x-visibleLen(lbl)/2, h.y, lbl, style)
 	}
 
-	return gridToString(grid)
+	return g.String()
 }
 
-// renderMultiHubNarrow shows endpoints stacked, with each endpoint's peers
-// listed below it. Used when the canvas is too narrow for the N-gon layout.
+// hubStyleFor picks a hub color: cyan for the local endpoint, then
+// green/yellow/red based on EndpointStatus for remote ones.
+func hubStyleFor(e model.Endpoint) *lipgloss.Style {
+	if e.Local || e.ID == model.LocalEndpoint {
+		return &hubLocalStyle
+	}
+	switch e.Status {
+	case model.EndpointStale:
+		return &hubStaleStyle
+	case model.EndpointUnreachable, model.EndpointUnauthorized, model.EndpointP2PDisabled:
+		return &hubBadStyle
+	default:
+		return &hubOKStyle
+	}
+}
+
+// replicatorTargets returns the set of peer ids that appear as the target
+// of a replicator on any endpoint.
+func replicatorTargets(s model.State) map[string]struct{} {
+	out := map[string]struct{}{}
+	for _, byEndpoint := range s.Replicators {
+		for pid := range byEndpoint {
+			out[pid] = struct{}{}
+		}
+	}
+	return out
+}
+
 func renderMultiHubNarrow(width int, state model.State) string {
 	var b strings.Builder
 	endpoints := append([]model.Endpoint(nil), state.Endpoints...)
@@ -294,76 +395,163 @@ func joinIDs(eps []model.EndpointID) string {
 	return strings.Join(parts, "|")
 }
 
-func newGrid(w, h int) [][]rune {
-	g := make([][]rune, h)
-	for i := range g {
-		g[i] = make([]rune, w)
-		for j := range g[i] {
-			g[i][j] = ' '
+// rGrid (rendered grid) holds a rune canvas plus a list of color bands
+// applied at serialization time. Layout code can place labels and draw
+// edges using simple x/y operations; coloring is done in one pass by
+// String, which splits each row into [unstyled prefix][styled band][...]
+// so ANSI escapes never collide with column accounting.
+type rGrid struct {
+	cells [][]rune
+	bands []colorBand
+}
+
+type colorBand struct {
+	row, start, end int // end is exclusive
+	style           lipgloss.Style
+}
+
+func newRGrid(w, h int) *rGrid {
+	cells := make([][]rune, h)
+	for i := range cells {
+		cells[i] = make([]rune, w)
+		for j := range cells[i] {
+			cells[i][j] = ' '
 		}
 	}
-	return g
+	return &rGrid{cells: cells}
 }
 
-func gridToString(grid [][]rune) string {
-	var b strings.Builder
-	for _, row := range grid {
-		b.WriteString(strings.TrimRight(string(row), " "))
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
-func placeLabel(grid [][]rune, x, y int, label string) {
-	if y < 0 || y >= len(grid) {
+func (g *rGrid) place(x, y int, label string, style *lipgloss.Style) {
+	if y < 0 || y >= len(g.cells) {
 		return
 	}
-	row := grid[y]
+	row := g.cells[y]
+	startCol := -1
+	endCol := -1
 	col := x
 	for _, r := range label {
 		if col >= 0 && col < len(row) {
 			row[col] = r
+			if startCol == -1 {
+				startCol = col
+			}
+			endCol = col + 1
 		}
 		col++
 	}
+	if startCol < 0 {
+		return
+	}
+	// Labels overwrite the underlying runes, so any prior band on the
+	// same row that intersected this label's range no longer applies —
+	// the cells beneath it are different characters now. Drop them.
+	// Edges and labels both go through here; edges are short (one cell
+	// each) so collateral damage is minimal.
+	filtered := g.bands[:0]
+	for _, b := range g.bands {
+		if b.row == y && b.start < endCol && b.end > startCol {
+			continue
+		}
+		filtered = append(filtered, b)
+	}
+	g.bands = filtered
+	if style != nil {
+		g.bands = append(g.bands, colorBand{row: y, start: startCol, end: endCol, style: *style})
+	}
 }
 
-func drawEdge(grid [][]rune, x0, y0, x1, y1 int) {
+// drawEdge picks a rune per step based on the actual neighbor delta
+// (─ horizontal, │ vertical, ╱╲ diagonal), so a line that mostly moves
+// horizontally renders as runs of ─ rather than the stair-stepped ╲╲
+// runs the previous implementation produced. The first cell from each
+// endpoint is left blank so the hub labels are not nibbled.
+func (g *rGrid) drawEdge(x0, y0, x1, y1 int) {
 	dx := x1 - x0
 	dy := y1 - y0
 	steps := int(math.Max(math.Abs(float64(dx)), math.Abs(float64(dy))))
-	if steps == 0 {
+	if steps < 2 {
 		return
 	}
 	stepX := float64(dx) / float64(steps)
 	stepY := float64(dy) / float64(steps)
-	edgeRune := edgeChar(dx, dy)
-	// skip the first and last cells so we don't trample the node labels
-	for i := 2; i < steps-1; i++ {
+	prevX, prevY := x0, y0
+	for i := 1; i < steps; i++ {
 		x := x0 + int(math.Round(float64(i)*stepX))
 		y := y0 + int(math.Round(float64(i)*stepY))
-		if y < 0 || y >= len(grid) || x < 0 || x >= len(grid[0]) {
+		if y < 0 || y >= len(g.cells) || x < 0 || x >= len(g.cells[0]) {
+			prevX, prevY = x, y
 			continue
 		}
-		if grid[y][x] == ' ' {
-			grid[y][x] = edgeRune
+		// Choose rune from the actual step direction so the line looks
+		// continuous instead of using one global slope-bucket.
+		ddx := x - prevX
+		ddy := y - prevY
+		r := stepRune(ddx, ddy)
+		if g.cells[y][x] == ' ' {
+			g.cells[y][x] = r
+			g.bands = append(g.bands, colorBand{row: y, start: x, end: x + 1, style: edgeStyle})
 		}
+		prevX, prevY = x, y
 	}
 }
 
-func edgeChar(dx, dy int) rune {
-	ax := absInt(dx)
-	ay := absInt(dy)
+func stepRune(dx, dy int) rune {
 	switch {
-	case ay*3 < ax: // mostly horizontal
+	case dy == 0:
 		return '─'
-	case ax*3 < ay: // mostly vertical
+	case dx == 0:
 		return '│'
-	case (dx > 0) == (dy > 0): // same-sign slope
+	case (dx > 0) == (dy > 0):
 		return '╲'
 	default:
 		return '╱'
 	}
+}
+
+// String serializes the grid with color bands applied. Within a row,
+// bands are sorted by start column; overlapping bands are not supported
+// (we render last-write-wins on the underlying runes, then apply each
+// band's style independently — overlap would emit nested ANSI sequences,
+// which terminals render unpredictably, so layout callers must avoid it).
+func (g *rGrid) String() string {
+	bandsByRow := map[int][]colorBand{}
+	for _, b := range g.bands {
+		bandsByRow[b.row] = append(bandsByRow[b.row], b)
+	}
+	var out strings.Builder
+	for y, row := range g.cells {
+		bands := bandsByRow[y]
+		sort.SliceStable(bands, func(i, j int) bool { return bands[i].start < bands[j].start })
+		// Trim trailing spaces in the row for compact rendering — but stop
+		// trimming at the last band's end so we never strip inside a styled
+		// region.
+		trimEnd := len(row)
+		for trimEnd > 0 && row[trimEnd-1] == ' ' {
+			trimEnd--
+		}
+		for _, b := range bands {
+			if b.end > trimEnd {
+				trimEnd = b.end
+			}
+		}
+
+		cursor := 0
+		for _, b := range bands {
+			if b.start < cursor {
+				continue // overlap, last-write-wins is enforced upstream
+			}
+			if b.start > cursor {
+				out.WriteString(string(row[cursor:b.start]))
+			}
+			out.WriteString(b.style.Render(string(row[b.start:b.end])))
+			cursor = b.end
+		}
+		if cursor < trimEnd {
+			out.WriteString(string(row[cursor:trimEnd]))
+		}
+		out.WriteString("\n")
+	}
+	return out.String()
 }
 
 func sortedPeerIDs(peers map[string]model.PeerView) []string {
@@ -392,13 +580,6 @@ func clamp(v, lo, hi int) int {
 	}
 	if v > hi {
 		return hi
-	}
-	return v
-}
-
-func absInt(v int) int {
-	if v < 0 {
-		return -v
 	}
 	return v
 }

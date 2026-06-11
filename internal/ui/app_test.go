@@ -256,10 +256,10 @@ func TestOverviewShowsAgeAndHighlightsStale(t *testing.T) {
 func TestViewIncludesAllTabLabels(t *testing.T) {
 	m := New()
 	m.width, m.height = 100, 30
-	out := m.View()
+	out := stripANSI(m.View())
 	for _, label := range []string{"Overview", "Peers", "Replicators", "Topology", "Events", "Collections"} {
 		if !strings.Contains(out, label) {
-			t.Errorf("View() missing label %q", label)
+			t.Errorf("View() missing label %q\n%s", label, out)
 		}
 	}
 }

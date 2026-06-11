@@ -1,12 +1,24 @@
 package ui
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
+
 	"github.com/edjroz/defra-control/internal/model"
 )
+
+// TestMain forces a color profile on the default lipgloss renderer so
+// the colored-topology test can assert ANSI escapes. Without this,
+// lipgloss detects "no TTY" in test runs and emits plain text.
+func TestMain(m *testing.M) {
+	lipgloss.SetColorProfile(termenv.ANSI)
+	os.Exit(m.Run())
+}
 
 func mkState(peerIDs ...string) model.State {
 	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
@@ -84,8 +96,8 @@ func TestRenderTopologyRespectsWidth(t *testing.T) {
 	for _, width := range []int{40, 60, 80, 120, 180} {
 		out := RenderTopology(width, 20, state)
 		for i, line := range strings.Split(out, "\n") {
-			if visibleLen(line) > width {
-				t.Errorf("width=%d line[%d] is %d cols, exceeds limit:\n%q", width, i, visibleLen(line), line)
+			if visualWidth(line) > width {
+				t.Errorf("width=%d line[%d] is %d cols, exceeds limit:\n%q", width, i, visualWidth(line), line)
 			}
 		}
 	}
@@ -158,8 +170,8 @@ func TestRenderTopologyMultiEndpointShowsAllHubs(t *testing.T) {
 	}
 	// Width respected.
 	for i, line := range strings.Split(out, "\n") {
-		if visibleLen(line) > 140 {
-			t.Errorf("line %d is %d cols, exceeds 140:\n%q", i, visibleLen(line), line)
+		if visualWidth(line) > 140 {
+			t.Errorf("line %d is %d cols, exceeds 140:\n%q", i, visualWidth(line), line)
 		}
 	}
 }
@@ -221,8 +233,8 @@ func TestRenderTopologyN3OverlappingMemberships(t *testing.T) {
 
 	// Width respected.
 	for i, line := range strings.Split(out, "\n") {
-		if visibleLen(line) > 160 {
-			t.Errorf("line %d is %d cols, exceeds 160:\n%q", i, visibleLen(line), line)
+		if visualWidth(line) > 160 {
+			t.Errorf("line %d is %d cols, exceeds 160:\n%q", i, visualWidth(line), line)
 		}
 	}
 }
