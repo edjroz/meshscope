@@ -34,6 +34,9 @@ func (f *fakeSource) GetAllReplicators(ctx context.Context) ([]client.Replicator
 func (f *fakeSource) GetAllP2PCollections(ctx context.Context) ([]string, error) {
 	return f.p2pCollections, f.p2pCollErr
 }
+func (f *fakeSource) CollectionDefinitions(ctx context.Context) ([]model.CollectionDef, error) {
+	return nil, nil
+}
 
 var at = time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 

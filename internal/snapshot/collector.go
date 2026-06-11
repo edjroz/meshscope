@@ -21,6 +21,11 @@ type Source interface {
 	ConnectedPeers(ctx context.Context) ([]ConnectedPeer, error)
 	GetAllReplicators(ctx context.Context) ([]client.Replicator, error)
 	GetAllP2PCollections(ctx context.Context) ([]string, error)
+	// CollectionDefinitions returns the full schema (name + fields)
+	// for every collection registered on the node. Used by the
+	// Collections tab to expand the selected row. Sources that don't
+	// support this (e.g. older remote endpoints) MAY return nil + nil.
+	CollectionDefinitions(ctx context.Context) ([]model.CollectionDef, error)
 }
 
 type SnapshotMsg struct {
@@ -79,6 +84,12 @@ func Collect(ctx context.Context, endpoint model.EndpointID, src Source, at time
 		errs = append(errs, err)
 	} else {
 		msg.Snap.P2PCollections = append([]string(nil), cols...)
+	}
+
+	if defs, err := src.CollectionDefinitions(ctx); err != nil {
+		errs = append(errs, err)
+	} else {
+		msg.Snap.Schemas = append([]model.CollectionDef(nil), defs...)
 	}
 
 	if len(errs) > 0 {

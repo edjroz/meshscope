@@ -91,17 +91,37 @@ type ReplicatorView struct {
 	LastChange  time.Time
 }
 
+// FieldDef is one field on a CollectionDef. Kind is the DefraDB
+// field-kind name ("String", "Int", "Float", "DateTime", …). Used by
+// the Collections tab's per-row schema expansion.
+type FieldDef struct {
+	Name string
+	Kind string
+}
+
+// CollectionDef is a thin projection of a DefraDB CollectionVersion.
+// We carry only what the UI renders.
+type CollectionDef struct {
+	Name   string
+	Fields []FieldDef
+}
+
 type Snapshot struct {
 	At             time.Time
 	Peers          []PeerView
 	Replicators    []ReplicatorView
 	P2PCollections []string
+	Schemas        []CollectionDef
 }
 
 type State struct {
 	Endpoints      []Endpoint
 	Peers          map[EndpointID]map[string]PeerView
 	Replicators    map[EndpointID]map[string]ReplicatorView
+	// Schemas holds the local-only per-collection field listing. Keyed
+	// first by endpoint, then by collection name. Populated by
+	// ApplySnapshot from snapshot.Snapshot.Schemas.
+	Schemas        map[EndpointID]map[string]CollectionDef
 	P2PCollections map[EndpointID][]string
 	Events         []EventEntry
 	EventCap       int
@@ -244,6 +264,15 @@ func (s State) ApplySnapshot(id EndpointID, snap Snapshot) State {
 		s.P2PCollections = map[EndpointID][]string{}
 	}
 	s.P2PCollections[id] = append([]string(nil), snap.P2PCollections...)
+
+	if s.Schemas == nil {
+		s.Schemas = map[EndpointID]map[string]CollectionDef{}
+	}
+	schemas := make(map[string]CollectionDef, len(snap.Schemas))
+	for _, c := range snap.Schemas {
+		schemas[c.Name] = c
+	}
+	s.Schemas[id] = schemas
 
 	e := s.Endpoint(id)
 	e.LastSnapshotAt = snap.At

@@ -113,6 +113,16 @@ func (s *Source) GetAllP2PCollections(ctx context.Context) ([]string, error) {
 	return cols, nil
 }
 
+// CollectionDefinitions implements snapshot.Source. Remote endpoints
+// would need to GET /api/v1/collections and unmarshal the full
+// CollectionVersion (heavy and version-coupled). The Collections tab
+// today renders the LOCAL schema only, so we skip the remote fetch
+// and return nil + nil. A future per-endpoint schema feature can
+// implement this properly.
+func (s *Source) CollectionDefinitions(ctx context.Context) ([]model.CollectionDef, error) {
+	return nil, nil
+}
+
 // getJSON issues a GET to apiURL/path with optional bearer auth and JSON-
 // decodes a successful (2xx) response. On non-2xx it returns an error
 // whose message contains the server's {"error":"..."} body when present,

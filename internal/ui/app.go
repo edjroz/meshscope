@@ -805,8 +805,23 @@ func viewCollections(s model.State, selected int) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "== local (%d) ==\n", len(cols))
+	schemas := s.Schemas[model.LocalEndpoint]
 	for i, c := range cols {
 		fmt.Fprintf(&b, "%s%s\n", rowMarker(i, selected), c)
+		if i == selected {
+			def, ok := schemas[c]
+			if !ok || len(def.Fields) == 0 {
+				b.WriteString(dimStyle.Render("    (schema not loaded yet)\n"))
+				continue
+			}
+			for _, f := range def.Fields {
+				kind := f.Kind
+				if kind == "" {
+					kind = "?"
+				}
+				fmt.Fprintf(&b, "    %-16s %s\n", f.Name, dimStyle.Render(kind))
+			}
+		}
 	}
 	return b.String()
 }

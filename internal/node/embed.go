@@ -11,6 +11,7 @@ import (
 	"github.com/sourcenetwork/defradb/client/options"
 	"github.com/sourcenetwork/defradb/node"
 
+	"github.com/edjroz/defra-control/internal/model"
 	"github.com/edjroz/defra-control/internal/snapshot"
 )
 
@@ -126,6 +127,37 @@ func (e *Embedded) GetAllReplicators(ctx context.Context) ([]client.Replicator, 
 // GetAllP2PCollections implements snapshot.Source.
 func (e *Embedded) GetAllP2PCollections(ctx context.Context) ([]string, error) {
 	return e.Node.DB.ListP2PCollections(ctx)
+}
+
+// CollectionDefinitions implements snapshot.Source: returns a small
+// projection of the local node's full schema set so the Collections
+// tab can expand the selected row. Internal CollectionVersions carry
+// far more (indexes, ACP, vector embeddings) than we render — we
+// surface name + (field-name, field-kind-string) only.
+func (e *Embedded) CollectionDefinitions(ctx context.Context) ([]model.CollectionDef, error) {
+	cols, err := e.Node.DB.GetCollections(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]model.CollectionDef, 0, len(cols))
+	for _, c := range cols {
+		v := c.Version()
+		def := model.CollectionDef{Name: v.Name, Fields: make([]model.FieldDef, 0, len(v.Fields))}
+		for _, f := range v.Fields {
+			if f.Name == "_docID" {
+				// Synthetic field every collection carries; noise in
+				// the UI expansion.
+				continue
+			}
+			kind := ""
+			if f.Kind != nil {
+				kind = f.Kind.String()
+			}
+			def.Fields = append(def.Fields, model.FieldDef{Name: f.Name, Kind: kind})
+		}
+		out = append(out, def)
+	}
+	return out, nil
 }
 
 // extractPeerID pulls the /p2p/<id> tail off the first multiaddr that has one.
