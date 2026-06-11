@@ -48,6 +48,60 @@ func TestUpdateTabSwitchKeys(t *testing.T) {
 // TestMouseClickOnTabBarSwitchesTab proves the v0.0.7 quick win: a
 // left-mouse-press on the tab bar row at the X-range corresponding to
 // a tab label switches m.tab to that index.
+// TestEnsureViewportIdempotent: requesting the same (tab, width,
+// height) twice returns the same instance with identical state.
+// Resizing keeps YOffset so a scroll position survives a terminal
+// resize that doesn't change content.
+func TestEnsureViewportIdempotent(t *testing.T) {
+	m := New()
+	vp1 := m.ensureViewport(tabPeers, 80, 20)
+	vp2 := m.ensureViewport(tabPeers, 80, 20)
+	if vp1 != vp2 {
+		t.Fatalf("ensureViewport returned different instances for same args")
+	}
+	// Scroll, then resize, then confirm offset survives.
+	vp1.SetContent(strings.Repeat("line\n", 50))
+	vp1.SetYOffset(10)
+	vp3 := m.ensureViewport(tabPeers, 100, 25)
+	if vp3 != vp1 {
+		t.Fatalf("ensureViewport replaced the instance on resize")
+	}
+	if vp3.YOffset != 10 {
+		t.Errorf("YOffset = %d, want 10 (preserved across resize)", vp3.YOffset)
+	}
+	if vp3.Width != 100 || vp3.Height != 25 {
+		t.Errorf("resize did not stick: width=%d height=%d", vp3.Width, vp3.Height)
+	}
+}
+
+// TestPageDownScrollsActiveTabViewport: pgdn moves the active tab's
+// viewport YOffset > 0 once content is taller than the body. Uses
+// the Events tab because its body is plain (no selection).
+func TestPageDownScrollsActiveTabViewport(t *testing.T) {
+	m := New()
+	m.width, m.height = 80, 12
+	// Fill the events ring with enough to overflow.
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 30; i++ {
+		next, _ := m.Update(events.PeerJoinedMsg{PeerID: "alice", Topic: "User", At: at})
+		m = next.(Model)
+	}
+	next, _ := m.Update(keyMsg("5"))
+	m = next.(Model)
+	// Render once so the viewport is constructed with content.
+	_ = m.View()
+	// pgdn.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	m = next.(Model)
+	if m.viewports == nil {
+		t.Fatal("viewports map is nil after pgdn")
+	}
+	vp := m.viewports[tabEvents]
+	if vp == nil || vp.YOffset == 0 {
+		t.Errorf("pgdn did not advance YOffset (have %v)", vp)
+	}
+}
+
 func TestMouseClickOnTabBarSwitchesTab(t *testing.T) {
 	m := New()
 	m.width, m.height = 140, 30
