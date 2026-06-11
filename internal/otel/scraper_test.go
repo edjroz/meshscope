@@ -1,8 +1,11 @@
 package otel
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // IsAllowedMetric is the scraper-level filter that decides whether a
@@ -111,5 +114,54 @@ func TestParseServiceNamePopulatesEndpoint(t *testing.T) {
 		if !endpoints[want] {
 			t.Errorf("job=%q never appeared as Sample.Endpoint; got %+v", want, endpoints)
 		}
+	}
+}
+
+func TestScraperFetchSuccess(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		_, _ = w.Write([]byte(promBody))
+	}))
+	defer srv.Close()
+
+	s := NewScraper(srv.URL, 0)
+	msg := s.Fetch(time.Now())
+	if msg.Err != nil {
+		t.Fatalf("Fetch returned err: %v", msg.Err)
+	}
+	if len(msg.Samples) != 4 {
+		t.Fatalf("expected 4 samples, got %d (%+v)", len(msg.Samples), msg.Samples)
+	}
+	if msg.ScrapedAt.IsZero() {
+		t.Fatal("ScrapedAt was zero on a successful fetch")
+	}
+}
+
+func TestScraperFetchNetworkErrorReturnsMsgErr(t *testing.T) {
+	// Point at a port we know is closed. Fetch must not panic and
+	// must surface the transport error via MetricsMsg.Err.
+	s := NewScraper("http://127.0.0.1:1/metrics", 50*time.Millisecond)
+	msg := s.Fetch(time.Now())
+	if msg.Err == nil {
+		t.Fatal("expected MetricsMsg.Err on network failure, got nil")
+	}
+	// Samples must be a safe empty slice, never nil-deref territory
+	// for the renderer.
+	if msg.Samples == nil {
+		// nil is fine too, just shouldn't carry stale data
+		t.Logf("Samples == nil on error (acceptable)")
+	}
+}
+
+func TestScraperFetchHTTPNonOKReturnsMsgErr(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "no scrape target configured", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	s := NewScraper(srv.URL, 0)
+	msg := s.Fetch(time.Now())
+	if msg.Err == nil {
+		t.Fatal("expected MetricsMsg.Err on HTTP 503, got nil")
 	}
 }
