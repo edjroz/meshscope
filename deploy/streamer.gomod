@@ -1,0 +1,3 @@
+module github.com/edjroz/defra-control/cmd/streamer
+
+go 1.25.9

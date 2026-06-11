@@ -18,7 +18,7 @@ export DEFRADB_IMAGE
 export BASE_WORKER_PORT
 export MAX_WORKER_PORT
 
-.PHONY: test test-int build build-defradb scale-up scale-down scale-logs scale-clean scale-purge scale-ports run
+.PHONY: test test-int build build-defradb build-streamer scale-up scale-down scale-logs scale-clean scale-purge scale-ports stream-up stream-down stream-logs run
 
 test:
 	go test ./...
@@ -34,6 +34,15 @@ build-defradb:
 	  -f $(DEFRADB_REPO)/tools/defradb.containerfile \
 	  -t $(DEFRADB_IMAGE) \
 	  $(DEFRADB_REPO)
+
+# build-streamer builds the cmd/streamer demo-traffic image. Compose's
+# 'streamer-*' services trigger this automatically via 'build:' on
+# 'stream-up', so this target is mostly for manual rebuilds.
+build-streamer:
+	docker build \
+	  -f deploy/streamer.Dockerfile \
+	  -t defra-control/streamer:dev \
+	  .
 
 scale-up:
 	$(COMPOSE) up -d --scale node=$(SCALE)
@@ -56,6 +65,21 @@ scale-ports:
 	      printf "  --endpoint w%s=http://127.0.0.1:%s\n" "$$idx" "$$port"; \
 	    fi; \
 	  done
+
+# stream-up brings up the scale rig AND the 'traffic' profile that
+# adds demo schemas + four continuous streamers. Composes nicely with
+# WORKER_PORTS=true / OTEL=true.
+stream-up:
+	$(COMPOSE) --profile traffic up -d --scale node=$(SCALE) --build
+ifeq ($(WORKER_PORTS),true)
+	@$(MAKE) -s scale-ports
+endif
+
+stream-down:
+	$(COMPOSE) --profile traffic down
+
+stream-logs:
+	$(COMPOSE) --profile traffic logs -f --tail=50 streamer-user streamer-post streamer-sensor streamer-event
 
 scale-down:
 	$(COMPOSE) down

@@ -26,9 +26,16 @@ const (
 	tabTopology
 	tabEvents
 	tabCollections
+	// Reserved for Phase A: per-collection replication progress bars.
+	tabProgress
+	// Reserved for Phase B: OTel runtime metrics scraped from the
+	// collector. Each phase's subagent fills in its viewer; this stub
+	// just keeps the iota order stable across the two parallel
+	// branches so the merge does not reshuffle indices.
+	tabMetrics
 )
 
-var tabLabels = [...]string{"Overview", "Peers", "Replicators", "Topology", "Events", "Collections"}
+var tabLabels = [...]string{"Overview", "Peers", "Replicators", "Topology", "Events", "Collections", "Progress", "Metrics"}
 
 // StaleCheckMsg is the periodic message the Model schedules to scan
 // endpoints and demote any that have missed too many snapshots.
@@ -161,6 +168,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tab = tabEvents
 		case "6":
 			m.tab = tabCollections
+		case "7":
+			m.tab = tabProgress
+		case "8":
+			m.tab = tabMetrics
 		case "down", "j":
 			m.moveSelection(+1)
 		case "up", "k":
@@ -613,10 +624,14 @@ func (m Model) View() string {
 		b.WriteString(viewEvents(m.state, bodyHeight))
 	case tabCollections:
 		b.WriteString(viewCollections(m.state, m.selectedRow[tabCollections]))
+	case tabProgress:
+		b.WriteString(viewProgress(m.state, bodyHeight))
+	case tabMetrics:
+		b.WriteString(viewMetrics(m.state, bodyHeight))
 	}
 
 	b.WriteString("\n")
-	b.WriteString(dimStyle.Render("q quit · 1-6 tab · ↑/↓ select · c connect · d disconnect · a add · s subscribe · u unsubscribe"))
+	b.WriteString(dimStyle.Render("q quit · 1-8 tab · ↑/↓ select · c connect · d disconnect · a add · s subscribe · u unsubscribe"))
 	return b.String()
 }
 
