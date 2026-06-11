@@ -43,7 +43,8 @@ func main() {
 		tick        = flag.Duration("tick", 2*time.Second, "snapshot poll interval")
 		prometheus  = flag.String("prometheus", otelpkg.DefaultScrapeURL, "Prometheus scrape URL exposed by the otel-collector (set to empty to disable the Metrics tab)")
 		subscribe   = flag.String("subscribe", "", "CSV of collection names to subscribe the local node to on startup so MergeComplete events flow into the Progress tab (e.g. --subscribe User,Post,Sensor,Event)")
-		schemasDir  = flag.String("schemas-dir", "", "directory of .graphql files to add to the local node's schema before subscribing — required so --subscribe finds the collection (default deploy/schemas in the demo flow)")
+		schemasDir         = flag.String("schemas-dir", "", "directory of .graphql files to add to the local node's schema before subscribing — required so --subscribe finds the collection (default deploy/schemas in the demo flow)")
+		autoReplicateFrom  = flag.String("auto-replicate-from", "", "after subscribe completes, ask this --endpoint NAME to AddReplicator targeting the local node's multiaddr for the subscribed collections (push-based replication; reliable demo path)")
 	)
 	var p2pListen multiFlag
 	var bootstrap multiFlag
@@ -135,16 +136,24 @@ func main() {
 		}
 		schemaCancel()
 	}
-	if cols := parseSubscribeFlag(*subscribe); len(cols) > 0 {
+	subscribeCols := parseSubscribeFlag(*subscribe)
+	if len(subscribeCols) > 0 {
 		subCtx, subCancel := context.WithTimeout(ctx, 10*time.Second)
-		if err := actionsByEndpoint[model.LocalEndpoint].AddP2PCollections(subCtx, cols); err != nil {
+		if err := actionsByEndpoint[model.LocalEndpoint].AddP2PCollections(subCtx, subscribeCols); err != nil {
 			// Non-fatal: surface in the log; the operator can still
 			// subscribe manually via the Collections tab.
-			log.Printf("subscribe %v: %v", cols, err)
+			log.Printf("subscribe %v: %v", subscribeCols, err)
 		} else {
-			log.Printf("subscribed local to %v", cols)
+			log.Printf("subscribed local to %v", subscribeCols)
 		}
 		subCancel()
+	}
+
+	// v0.0.6: deterministic demo replication. The remote named here
+	// pushes new docs for our subscribe set to local's libp2p host
+	// directly — no gossipsub mesh dance.
+	if *autoReplicateFrom != "" {
+		setupAutoReplicate(ctx, e, actionsByEndpoint, model.EndpointID(*autoReplicateFrom), subscribeCols)
 	}
 
 	// Phase A: per-(endpoint, collection) sliding-window rate counters
@@ -243,6 +252,50 @@ func main() {
 // step unchanged, which is the common case. Used by --schemas-dir so
 // --subscribe doesn't fail with "collection not found" on a fresh
 // local store.
+// setupAutoReplicate looks up the named remote endpoint and asks it to
+// AddReplicator targeting the local node's reachable multiaddr for the
+// subscribed collections. All failure modes are non-fatal: TUI starts
+// regardless, the operator can still configure replicators manually
+// via the Replicators tab.
+func setupAutoReplicate(
+	ctx context.Context,
+	e *embed.Embedded,
+	actionsByEndpoint map[model.EndpointID]actions.Actions,
+	from model.EndpointID,
+	collections []string,
+) {
+	if len(collections) == 0 {
+		log.Printf("auto-replicate: nothing to replicate (no --subscribe collections)")
+		return
+	}
+	remote, ok := actionsByEndpoint[from]
+	if !ok || remote == nil {
+		log.Printf("auto-replicate: --endpoint %q not registered; pass --endpoint %s=URL first", from, from)
+		return
+	}
+
+	infoCtx, infoCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer infoCancel()
+	pi, err := e.PeerInfo(infoCtx)
+	if err != nil {
+		log.Printf("auto-replicate: read local PeerInfo: %v", err)
+		return
+	}
+	target := pickReplicableMultiaddr(pi.Addresses)
+	if target == "" {
+		log.Printf("auto-replicate: no non-loopback multiaddr in PeerInfo %v; set --p2p-listen explicitly", pi.Addresses)
+		return
+	}
+
+	repCtx, repCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer repCancel()
+	if err := remote.AddReplicator(repCtx, []string{target}, collections); err != nil {
+		log.Printf("auto-replicate: %s.AddReplicator(%s, %v): %v", from, target, collections, err)
+		return
+	}
+	log.Printf("auto-replicate: %s will push %v to %s", from, collections, target)
+}
+
 func addSchemasFromDir(ctx context.Context, e *embed.Embedded, dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
