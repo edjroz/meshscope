@@ -32,6 +32,39 @@ func mkState(peerIDs ...string) model.State {
 	return s
 }
 
+// TestPeerDisplayResolvesEndpointLabel proves the reverse lookup from a
+// peer's libp2p PeerID back to its endpoint label. When the user passes
+// --endpoint w1=http://… the TUI learns that worker's PeerID via its
+// snapshot's PeerInfo; from that point any peer whose id matches must
+// render as "w1", not as a truncated PeerID.
+func TestPeerDisplayResolvesEndpointLabel(t *testing.T) {
+	state := model.State{}.
+		SetIdentity(model.LocalEndpoint, model.NodeIdentity{PeerID: "12D3KooWLocalSelf"}).
+		SetIdentity(model.EndpointID("w1"), model.NodeIdentity{PeerID: "12D3KooWWorkerOne"}).
+		SetIdentity(model.EndpointID("seed"), model.NodeIdentity{PeerID: "12D3KooWSeedSelf"})
+
+	cases := []struct {
+		peer    string
+		label   string
+		known   bool
+	}{
+		{"12D3KooWWorkerOne", "w1", true},
+		{"12D3KooWSeedSelf", "seed", true},
+		{"12D3KooWStranger", shortPeer("12D3KooWStranger"), false},
+	}
+	for _, c := range cases {
+		t.Run(c.peer, func(t *testing.T) {
+			label, known := peerDisplay(state, c.peer)
+			if label != c.label {
+				t.Errorf("label = %q, want %q", label, c.label)
+			}
+			if known != c.known {
+				t.Errorf("known = %v, want %v", known, c.known)
+			}
+		})
+	}
+}
+
 // TestRenderTopologyAppliesColors enriches the topology view with lipgloss
 // styling: the local hub, remote hubs, shared peers, and replicator-target
 // peers each carry their own ANSI escape sequence so the user can read the
