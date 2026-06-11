@@ -83,13 +83,17 @@ ifeq ($(WORKER_PORTS),true)
 endif
 
 stream-down:
-	$(COMPOSE) --profile traffic down
+	$(COMPOSE) --profile traffic down --remove-orphans
 
 stream-logs:
 	$(COMPOSE) --profile traffic logs -f --tail=50 streamer-user streamer-post streamer-sensor streamer-event
 
+# --remove-orphans makes the down robust against services declared by
+# an overlay that the operator didn't include on the down command
+# (e.g. `make scale-up OTEL=true` then `make scale-down` without the
+# flag leaves the otel-collector running and the network undeletable).
 scale-down:
-	$(COMPOSE) down
+	$(COMPOSE) down --remove-orphans
 
 scale-logs:
 	$(COMPOSE) logs -f --tail=50
