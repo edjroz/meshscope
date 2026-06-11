@@ -179,7 +179,15 @@ type MetricsMsg struct {
 // endpointLabels is the ordered list of labels we treat as "the
 // endpoint identity" — the otel-collector's prometheus exporter
 // usually emits one of these, depending on its config.
-var endpointLabels = []string{"service_name", "job", "instance"}
+// endpointLabels is consulted in order; first non-empty value wins.
+// service_instance_id is first because the otel-collector pivots
+// per-container when OTEL_RESOURCE_ATTRIBUTES=service.instance.id=$(hostname)
+// is set in the rig overlay — that's the v0.0.7 per-instance breakdown.
+// service_name comes second but is fleet-wide ("DefraDB") in the
+// shipped defradb today; only useful when service.instance.id is
+// absent. job and instance round out coverage for non-otel scraper
+// configs.
+var endpointLabels = []string{"service_instance_id", "service_name", "job", "instance"}
 
 // Parse reads a Prometheus text-format response body and returns one
 // Sample per allow-listed series. Non-allow-listed metric families are
