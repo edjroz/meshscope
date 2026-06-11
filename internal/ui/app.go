@@ -91,6 +91,35 @@ type Model struct {
 	// the first ensureViewport call; SetContent is called from View
 	// on every render.
 	viewports map[tab]*viewport.Model
+
+	// v0.0.8 free-form GraphQL query overlay. nil = closed. Opens on
+	// '?' against the Querier wired via WithQuerier.
+	query   *QueryOverlay
+	querier actions.Querier
+}
+
+// WithQuerier wires a Querier (typically the embedded local node's
+// adapter) into the Model. With it set, '?' opens the free-form
+// query overlay; without it, '?' is a no-op (the feature degrades
+// gracefully on a read-only Model).
+func (m Model) WithQuerier(q actions.Querier) Model {
+	m.querier = q
+	return m
+}
+
+// queryOverlayPrefill derives a sensible starter query based on the
+// active tab. The Collections tab with a selected row gets a 5-doc
+// projection of that collection; anywhere else gets blank.
+func (m Model) queryOverlayPrefill() string {
+	if m.tab != tabCollections {
+		return ""
+	}
+	cols := m.state.P2PCollections[model.LocalEndpoint]
+	idx := m.selectedRow[tabCollections]
+	if idx < 0 || idx >= len(cols) {
+		return ""
+	}
+	return fmt.Sprintf("query { %s(limit: 5) { _docID } }", cols[idx])
 }
 
 // tabHasSelection is true for tabs whose ↑/↓ moves a selectedRow
@@ -297,6 +326,37 @@ func scheduleStaleCheck(tick time.Duration) tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// v0.0.8 query overlay short-circuit. While the overlay is open it
+	// owns the keyboard + mouse. Non-input messages (snapshots,
+	// metrics) still flow to the underlying reducer so background
+	// data keeps refreshing.
+	if m.query != nil {
+		switch msg := msg.(type) {
+		case tea.KeyMsg, tea.MouseMsg:
+			cmd, keepOpen := m.query.Update(msg, m.querier, m.now)
+			if !keepOpen {
+				m.query = nil
+			}
+			return m, cmd
+		case QuerySubmitMsg:
+			// Synchronous submit so tests (and the production
+			// ctrl+enter path with its inline 15s timeout) see the
+			// result reflected immediately in the next View().
+			if m.querier != nil {
+				cmd := m.query.Submit(m.querier, m.now)
+				if cmd != nil {
+					if result, ok := cmd().(queryResultMsg); ok {
+						m.query.ApplyResult(result)
+					}
+				}
+			}
+			return m, nil
+		case queryResultMsg:
+			m.query.ApplyResult(msg)
+			return m, nil
+		}
+	}
+
 	// Modal short-circuit: while a modal is up, every key event flows
 	// into it. Other messages (snapshots, events, ResultMsg) still flow
 	// into the main reducer so the background loop keeps working.
@@ -424,6 +484,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if cmd := m.handleUnsubscribeKey(); cmd != nil {
 					return m, cmd
 				}
+			}
+		case "?":
+			if m.querier != nil {
+				prefill := m.queryOverlayPrefill()
+				w, h := m.width, m.height
+				if w <= 0 {
+					w = 80
+				}
+				if h <= 0 {
+					h = 24
+				}
+				ov := NewQueryOverlay(w, h, prefill)
+				m.query = ov
 			}
 		}
 		return m, nil
@@ -833,6 +906,13 @@ func formatAge(d time.Duration) string {
 }
 
 func (m Model) View() string {
+	// v0.0.8 overlay short-circuit. When open, the overlay owns the
+	// screen — the underlying tab body would just look like noise
+	// beside the query input + result viewport.
+	if m.query != nil {
+		return m.query.View()
+	}
+
 	var b strings.Builder
 
 	b.WriteString(headerStyle.Render("defra-control"))

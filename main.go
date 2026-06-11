@@ -196,7 +196,8 @@ func main() {
 		ui.NewWithActionsByEndpoint(actionsByEndpoint).
 			WithTick(*tick).
 			WithMetrics(registry).
-			WithMetricsSnapshot(otelSnap),
+			WithMetricsSnapshot(otelSnap).
+			WithQuerier(e),
 		tea.WithAltScreen(),
 		tea.WithMouseCellMotion(),
 		tea.WithContext(ctx),
