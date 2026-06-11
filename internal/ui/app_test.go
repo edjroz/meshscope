@@ -282,6 +282,45 @@ func TestCollectionsTabShowsEmptyHintWhenNoCollections(t *testing.T) {
 	}
 }
 
+// TestCollectionsTabShowsSchemaForSelectedRow expands the selected
+// collection row with its field list. Users get a glimpse of the
+// schema definition (name + kind) without leaving the TUI.
+func TestCollectionsTabShowsSchemaForSelectedRow(t *testing.T) {
+	m := New()
+	m.width, m.height = 120, 30
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	snap := model.Snapshot{
+		At:             at,
+		P2PCollections: []string{"User", "Post"},
+		Schemas: []model.CollectionDef{
+			{Name: "User", Fields: []model.FieldDef{
+				{Name: "name", Kind: "String"},
+				{Name: "email", Kind: "String"},
+				{Name: "age", Kind: "Int"},
+			}},
+			{Name: "Post", Fields: []model.FieldDef{
+				{Name: "title", Kind: "String"},
+				{Name: "body", Kind: "String"},
+			}},
+		},
+	}
+	next, _ := m.Update(snapshot.SnapshotMsg{Endpoint: model.LocalEndpoint, Snap: snap})
+	m = next.(Model)
+	next, _ = m.Update(keyMsg("6"))
+	m = next.(Model)
+	// Selection starts at row 0 (User). Expand should show User's fields.
+	out := stripANSI(next.(Model).View())
+	for _, want := range []string{"name", "email", "age", "String", "Int"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("selected User row should expose field %q in the schema view; got:\n%s", want, out)
+		}
+	}
+	// Post's fields should NOT show (it isn't selected).
+	if strings.Contains(out, "body") {
+		t.Errorf("Post is not selected; its 'body' field should not be rendered:\n%s", out)
+	}
+}
+
 func TestCollectionsTabListsLocalP2PCollections(t *testing.T) {
 	m := New()
 	m.width, m.height = 100, 30
