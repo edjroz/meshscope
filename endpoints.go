@@ -35,6 +35,31 @@ func parseEndpointFlag(raw string) (name, url string, err error) {
 	return name, url, nil
 }
 
+// parseSubscribeFlag turns "User,Post,Sensor,Event" into a clean slice of
+// collection names: trims whitespace, drops empty segments, deduplicates
+// (first-occurrence wins). Returns nil for an empty or whitespace-only
+// input so the caller can skip the subscribe step without a guard on
+// len()==0 of an allocated slice.
+func parseSubscribeFlag(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var out []string
+	for _, p := range strings.Split(raw, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	return out
+}
+
 // parseEndpointFlags walks the user-supplied --endpoint values and optional
 // --endpoint-token values, returning one endpointConfig per declared
 // endpoint. Tokens whose name doesn't match a declared endpoint are an error.
