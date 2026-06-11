@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- **Topology rendering enriched.** Multi-hub canvas now collapses each
+  `(hub, peer-group)` to a single edge to the group's centroid, ending
+  the v0.0.3 "stacked offset parallel lines" artifact when many peers
+  shared a centroid. Hub layout is tighter (clamps `radiusX` so hubs no
+  longer get stranded in the corners of wide terminals). Edges pick
+  their rune per actual step so near-horizontal lines render as runs of
+  `─` instead of stair-stepping `╲╲`.
+- **Topology colors.** Cyan-bold for the local hub; green/yellow/red
+  for remote hubs by `EndpointStatus`; bold blue for "bridge" peers
+  (seen by more than one endpoint); bold magenta plus a `★` marker for
+  any peer that is the target of a replicator on any endpoint; light
+  gray for exclusive peers; dim gray for edges. Lipgloss styles are
+  applied via a cell-level color-band system so ANSI escapes never
+  collide with column accounting.
 
 ## [0.0.3] - 2026-06-10
 ### Added
