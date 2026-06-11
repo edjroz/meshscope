@@ -113,7 +113,8 @@ func renderVertical(width int, state model.State) string {
 		return b.String()
 	}
 	for _, id := range sortedPeerIDs(peers) {
-		b.WriteString(truncate("  ↔ "+shortPeer(id), width))
+		label, _ := peerDisplay(state, id)
+		b.WriteString(truncate("  ↔ "+label, width))
 		b.WriteString("\n")
 	}
 	return b.String()
@@ -154,7 +155,7 @@ func renderStar(width, height int, state model.State) string {
 		x = clamp(x, 0, width-1)
 		y = clamp(y, 0, height-1)
 		g.drawEdge(cx, cy, x, y)
-		lbl := shortPeer(p)
+		lbl, _ := peerDisplay(state, p)
 		if _, ok := replTargets[p]; ok {
 			lbl = "★ " + lbl
 			g.place(x-visibleLen(lbl)/2, y, lbl, &peerReplStyle)
@@ -384,7 +385,7 @@ func renderMultiHub(width, height int, state model.State) string {
 		}
 
 		if labelPeers {
-			lbl := shortPeer(pid)
+			lbl, _ := peerDisplay(state, pid)
 			if isRepl {
 				lbl = "★ " + lbl
 			}
@@ -453,7 +454,8 @@ func renderMultiHubNarrow(width int, state model.State) string {
 			continue
 		}
 		for _, pid := range sortedPeerIDs(peers) {
-			b.WriteString(truncate("  ↔ "+shortPeer(pid), width))
+			label, _ := peerDisplay(state, pid)
+			b.WriteString(truncate("  ↔ "+label, width))
 			b.WriteString("\n")
 		}
 	}
