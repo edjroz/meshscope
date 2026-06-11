@@ -68,6 +68,39 @@ process_cpu_seconds_total{service_name="seed"} 0.412
 otelcol_receiver_accepted_metric_points{receiver="otlp"} 99
 `
 
+// TestParsePrefersServiceInstanceID confirms the v0.0.7 endpointLabels
+// reordering: when the collector pivots metrics by service.instance.id
+// (the per-container hostname), the scraper attributes each sample to
+// that instance, NOT to the fleet-wide service.name="DefraDB" that
+// defradb hardcodes.
+func TestParsePrefersServiceInstanceID(t *testing.T) {
+	const body = `# HELP go_goroutines Number of goroutines.
+# TYPE go_goroutines gauge
+go_goroutines{service_name="DefraDB",service_instance_id="defra-control-seed"} 32
+go_goroutines{service_name="DefraDB",service_instance_id="defra-control-scale-node-3"} 27
+`
+	samples, err := Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	got := map[string]float64{}
+	for _, s := range samples {
+		got[s.Endpoint] = s.Value
+	}
+	want := map[string]float64{
+		"defra-control-seed":              32,
+		"defra-control-scale-node-3":      27,
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("Endpoint %q: value = %v, want %v (full: %#v)", k, got[k], v, got)
+		}
+	}
+	if _, ok := got["DefraDB"]; ok {
+		t.Errorf("service_name=DefraDB should not be picked when service_instance_id is present; got %#v", got)
+	}
+}
+
 func TestParseFiltersToAllowList(t *testing.T) {
 	samples, err := Parse(strings.NewReader(promBody))
 	if err != nil {
