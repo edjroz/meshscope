@@ -1,0 +1,5 @@
+type Sensor {
+    deviceID: String
+    reading: Float
+    ts: String
+}

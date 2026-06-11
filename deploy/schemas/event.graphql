@@ -1,0 +1,6 @@
+type Event {
+    kind: String
+    payload: String
+    source: String
+    ts: String
+}

@@ -1,0 +1,6 @@
+type Post {
+    title: String
+    body: String
+    authorID: String
+    createdAt: String
+}
