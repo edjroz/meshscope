@@ -61,6 +61,18 @@ go run . \
 - **Mouse** — left-click on a tab label switches tabs; left-click on
   a body row selects it. Most terminals work out of the box.
 
+### v0.0.8 conveniences
+
+- **Scrollable tab bodies.** `pgup` / `pgdn` page-scroll, `home` /
+  `end` jump, mouse wheel scrolls. On Peers / Replicators /
+  Collections, `↑/↓` still moves the selected row; everywhere else
+  arrows scroll. Each tab's scroll position persists across tab
+  switches.
+- **Ad-hoc GraphQL queries.** Press `?` from any tab to open the
+  query overlay — multi-line textarea + result viewport,
+  `ctrl+enter` runs, `ctrl+r` walks history, `esc` closes. On
+  Collections it pre-fills `query { <SelectedCollection>(limit: 5) { _docID } }`.
+
 Flag intent:
 - `--schemas-dir` adds the demo `*.graphql` to the local node so
   `--subscribe` can find them. Each DefraDB instance has its own
@@ -156,11 +168,15 @@ Package roles:
 - **Per-endpoint Progress** — the Progress tab currently shows only the
   local endpoint's view. A more architectural fix is per-endpoint
   GraphQL doc-count polling so remote endpoints' rates appear too.
-- **Free-form GraphQL query** — v0.0.7 ships an auto-sample (latest
-  doc-IDs for the selected collection); a future iteration adds a
-  user-typed query box and a results viewport.
-- **Mouse scroll on Events tab** — the Events tab uses a fixed
-  bottom-N window; `bubbles/viewport` wiring would add wheel-scroll.
+- **Per-row precision in selection auto-scroll** — v0.0.8 uses an
+  approximate Y-offset for body clicks and selection scroll; precise
+  mapping needs per-tab layout introspection.
+- **Query target switching in the overlay** — v0.0.8 hardcodes the
+  local node. A future iteration adds a `target: NAME` header line
+  so `--endpoint` remote nodes are queryable too.
+- **Query history persistence** — currently an in-process ring of 10;
+  serializing to `~/.cache/defra-control/history` would survive
+  restarts.
 - **Field projection in Collection sample** — currently `_docID`-only;
   the schema's first 2-3 scalar fields could project alongside.
 - **Per-document replication progress** — show which specific document

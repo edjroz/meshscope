@@ -48,7 +48,7 @@ type queryResultMsg struct {
 // row pre-fills a 5-doc query).
 func NewQueryOverlay(width, height int, prefill string) *QueryOverlay {
 	ta := textarea.New()
-	ta.Placeholder = "query { ... } — ctrl+enter to run"
+	ta.Placeholder = "query { ... } — F5 or ctrl+enter to run, ctrl+s also works"
 	ta.SetWidth(width - 4)
 	ta.SetHeight(6)
 	ta.SetValue(prefill)
@@ -104,7 +104,7 @@ func (q *QueryOverlay) View() string {
 	b.WriteString("\n\n")
 	b.WriteString(q.output.View())
 	b.WriteString("\n")
-	hint := "ctrl+enter run · ctrl+r prev history · esc close"
+	hint := "F5 / ctrl+enter / ctrl+s run · ctrl+r prev history · esc close"
 	if q.lastErr != nil {
 		hint = fmt.Sprintf("error: %v · %s", q.lastErr, hint)
 	}
@@ -123,7 +123,14 @@ func (q *QueryOverlay) Update(msg tea.Msg, querier actions.Querier, now func() t
 		switch m.String() {
 		case "esc":
 			return nil, false
-		case "ctrl+enter":
+		// Submit aliases: many terminals (incl. macOS Terminal.app)
+		// can't distinguish ctrl+enter from plain enter — they send
+		// the same bytes — so the overlay listens on several common
+		// alternatives. f5 is the safest single-key option; alt+enter
+		// works in most modern emulators; ctrl+s is a habit from
+		// editor-style apps. Plain enter stays a newline in the
+		// textarea so multi-line queries still work.
+		case "ctrl+enter", "f5", "alt+enter", "ctrl+s":
 			return q.Submit(querier, now), true
 		case "ctrl+r":
 			q.cyclePrevHistory()

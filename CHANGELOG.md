@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-06-11
+### Added
+- **Scrollable tab bodies.** Each tab now owns a `bubbles/viewport`;
+  content that exceeds the body height scrolls instead of being
+  chopped at the bottom. Keys: `↑/↓` (scrolls on read-only tabs;
+  moves selection on Peers/Replicators/Collections); `pgup`/`pgdn`
+  page-scroll on any tab; `home`/`end` jump to top/bottom; mouse
+  wheel delegates to the active viewport. Per-tab YOffset persists
+  across tab switches.
+- **Free-form GraphQL query overlay.** Press `?` on any tab to open
+  a fullscreen `bubbles/textarea` + `bubbles/viewport`. `ctrl+enter`
+  runs against the local node, `ctrl+r` walks a 10-entry history,
+  `esc` closes. On the Collections tab with a selected row the
+  textarea pre-fills `query { <Collection>(limit: 5) { _docID } }`.
+
+### Changed
+- `internal/actions/actions.go` adds a `Querier` interface (separate
+  from the mutating `Actions`) implemented by the embedded local
+  node via `e.Node.DB.ExecRequest`.
+
 ## [0.0.7] - 2026-06-10
 ### Added
 - **Per-instance OTel labels.** Each defradb container emits
