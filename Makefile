@@ -7,10 +7,17 @@ SCALE ?= 5
 WORKER_PORTS ?= false
 BASE_WORKER_PORT ?= 9182
 MAX_WORKER_PORT ?= 9281
+# OTEL=true layers docker-compose.otel.yml so the otel-collector
+# service comes up alongside the rig and every defradb pushes OTLP to
+# it. The TUI's Metrics tab then scrapes http://127.0.0.1:8889/metrics.
+OTEL ?= false
 
 COMPOSE_BASE = -f deploy/docker-compose.yml
 ifeq ($(WORKER_PORTS),true)
-COMPOSE_OVERLAY = -f deploy/docker-compose.worker-ports.yml
+COMPOSE_OVERLAY += -f deploy/docker-compose.worker-ports.yml
+endif
+ifeq ($(OTEL),true)
+COMPOSE_OVERLAY += -f deploy/docker-compose.otel.yml
 endif
 COMPOSE = docker compose $(COMPOSE_BASE) $(COMPOSE_OVERLAY)
 
