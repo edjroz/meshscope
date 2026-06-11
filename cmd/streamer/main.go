@@ -81,6 +81,12 @@ func runSchemas(argv []string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
+	// Collection names we'll subscribe the target to AFTER all schemas
+	// are added. The pubsub subscribe step makes writes against this
+	// node propagate to peer subscribers — without it the seed accepts
+	// docs locally but never publishes to the gossipsub topic.
+	var collectionNames []string
+
 	for _, name := range names {
 		path := filepath.Join(*dir, name)
 		sdl, err := os.ReadFile(path)
@@ -94,14 +100,48 @@ func runSchemas(argv []string) int {
 			// continue rather than fail.
 			if strings.Contains(err.Error(), "already exists") || strings.Contains(err.Error(), "duplicate") {
 				log.Printf("streamer schemas: %s already present, skipping", name)
-				continue
+			} else {
+				log.Printf("streamer schemas: add %q: %v", name, err)
+				return 1
 			}
-			log.Printf("streamer schemas: add %q: %v", name, err)
+		} else {
+			log.Printf("streamer schemas: added %s", name)
+		}
+		// Filename like "user.graphql" -> "User". Each demo schema declares
+		// a single top-level type whose name matches the title-cased
+		// filename root; matches the pre-baked set in deploy/schemas/.
+		base := strings.TrimSuffix(name, ".graphql")
+		if base == "" {
+			continue
+		}
+		collectionNames = append(collectionNames, strings.ToUpper(base[:1])+base[1:])
+	}
+
+	if len(collectionNames) > 0 {
+		if err := addP2PCollections(ctx, client, *endpoint, collectionNames); err != nil {
+			log.Printf("streamer schemas: subscribe %v: %v", collectionNames, err)
 			return 1
 		}
-		log.Printf("streamer schemas: added %s", name)
+		log.Printf("streamer schemas: subscribed publisher to %v", collectionNames)
 	}
 	return 0
+}
+
+// addP2PCollections POSTs the given collection names to /api/v1/p2p/collections.
+// DefraDB's AddP2PCollections resolves names to CollectionIDs internally,
+// so passing display names is fine — and makes the call site readable.
+func addP2PCollections(ctx context.Context, client *http.Client, endpoint string, names []string) error {
+	url := strings.TrimRight(endpoint, "/") + "/api/v1/p2p/collections"
+	body, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return do(client, req)
 }
 
 func runStream(argv []string) int {
