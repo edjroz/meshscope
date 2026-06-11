@@ -211,7 +211,10 @@ func writeDoc(ctx context.Context, client *http.Client, endpoint, collection str
 	if err != nil {
 		return err
 	}
-	query := fmt.Sprintf("mutation { create_%s(input: %s) { _docID } }", collection, gqlObject(input))
+	// DefraDB's create mutation is named add_<Collection>, not
+	// create_<Collection> — confirmed against a live rig's GraphQL
+	// schema. Sibling mutations: upsert_<C>, update_<C>, delete_<C>.
+	query := fmt.Sprintf("mutation { add_%s(input: %s) { _docID } }", collection, gqlObject(input))
 	body, err := json.Marshal(map[string]string{"query": query})
 	if err != nil {
 		return err
