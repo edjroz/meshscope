@@ -26,6 +26,35 @@ go run . \
 The TUI takes over the terminal (alt-screen). DefraDB's own logs are
 redirected to `./defra-control.log` so they don't corrupt the display.
 
+## Demo flow (full v0.0.4+ feature surface)
+
+Brings up a 15-worker rig, the demo traffic profile, and the OTel
+collector. Subscribes the local node to the four demo collections so
+the Progress tab fills.
+
+```bash
+make build-defradb
+make stream-up SCALE=15 WORKER_PORTS=true OTEL=true
+
+SEED_PID=$(docker exec defra-control-seed /defradb client p2p info \
+  | jq -r '.[0]' | awk -F'/p2p/' '{print $2}')
+
+go run . \
+  --bootstrap /ip4/127.0.0.1/tcp/9171/p2p/$SEED_PID \
+  --endpoint seed=http://127.0.0.1:9181 \
+  --subscribe User,Post,Sensor,Event \
+  $(make -s scale-ports)
+```
+
+After ~30 seconds:
+
+- Tab 7 **Progress** — one bar per `(local, collection)` filling at the
+  streamer's rate.
+- Tab 8 **Metrics** — one `DefraDB` section with fleet-aggregated
+  counters (inbound msgs, outbound reqs, sched latency, bytes).
+  Per-instance breakdown is a known v0.0.6 follow-up; DefraDB hard-codes
+  `service.name=DefraDB`, so all instances collapse into one label set.
+
 ## Scale rig
 
 A docker-compose stack in `deploy/` boots a seed node plus N workers so
@@ -88,8 +117,15 @@ Package roles:
 
 ## Future goals
 
+- **Per-endpoint Progress** — the Progress tab currently shows only the
+  local endpoint's view. A more architectural fix is per-endpoint
+  GraphQL doc-count polling so remote endpoints' rates appear too.
+- **Per-instance Metrics** — every DefraDB instance currently labels
+  itself `service.name=DefraDB`, so the Metrics tab fleet-aggregates.
+  Needs a defradb-side patch (or `OTEL_RESOURCE_ATTRIBUTES` override)
+  to split per container.
 - **Per-document replication progress** — show which specific document
-  landed where (today the Progress tab aggregates at the collection level).
+  landed where (today aggregate at collection level).
 - **OTel trace viewer** — the otel-collector pipeline already ingests
   traces alongside metrics; surface them in a future Traces tab.
 - **Authenticated Prometheus / OTel endpoints** — currently the scraper

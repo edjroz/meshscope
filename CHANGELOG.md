@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-06-10
+### Added
+- `--subscribe COLS,COLS` flag — auto-subscribes the local embedded
+  node to the listed collections on startup so P2P replication can
+  actually flow into the Progress tab. Recommended demo:
+  `--subscribe User,Post,Sensor,Event` paired with `make stream-up`.
+- Startup log line `metrics: scraping <URL> every <tick>` in
+  `defra-control.log` so future "Metrics empty" reports have a
+  breadcrumb to follow.
+
+### Fixed
+- **Progress tab** showed empty even when the demo workflow was
+  running, because the TUI subscribes to the LOCAL node's bus and
+  the streamer writes hit the seed's bus. The local node had no P2P
+  subscription so MergeComplete events never propagated. The new
+  `--subscribe` flag closes the loop.
+- **Metrics tab** showed "not reachable" even when the OTel collector
+  was running and serving data. Root cause: the scraper's allow-list
+  was built for legacy prometheus-client names
+  (`go_memstats_*`, `process_cpu_*`, `go_goroutines`, `go_gc_duration_seconds`),
+  but DefraDB on `-tags telemetry` actually emits OTel runtime
+  contrib + libp2p RPC names (`go_schedule_duration_seconds`,
+  `rpc_inbound_messages_total`, …). Allow-list expanded; renderer
+  now shows the actually-available counters.
+
+### Changed
+- Metrics tab empty-state distinguishes three cases instead of one:
+  `not reachable` (never scraped), `scrape failed: <err>` (scraped
+  but failed), `Collector reached, but no metrics in the allow-list
+  passed` (scraped fine but filter dropped everything — most often
+  means the data shape moved on us).
+- Progress tab empty-state names the `--subscribe` flag so a user
+  landing on tab 7 sees exactly what to do.
+
+### Known limitations (promoted to Future Goals)
+- Metrics tab fleet-aggregates because every DefraDB container
+  labels itself `service.name=DefraDB`. Per-instance split needs a
+  defradb-side resource-attribute change.
+
 ## [0.0.4] - 2026-06-10
 ### Added
 - **Streaming traffic generator** — new `cmd/streamer` Go binary with
