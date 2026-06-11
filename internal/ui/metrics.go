@@ -93,23 +93,48 @@ type metricRow struct {
 // rather than rendered as zero — a missing value is more honest than
 // a fabricated one.
 func summarizeRows(samples []otel.Sample) []metricRow {
-	idx := map[string]float64{}
+	// Sum across label sets — the otel-collector's prometheus exporter
+	// emits one sample per (metric, label-set) tuple, so a single
+	// "service.instance.id" pivot can produce multiple samples for the
+	// same family. Counters / histogram-sums are additive across those.
+	sum := map[string]float64{}
 	for _, s := range samples {
-		idx[s.Name] = s.Value
+		sum[s.Name] += s.Value
 	}
 	var rows []metricRow
-	if v, ok := idx["go_goroutines"]; ok {
+	// Legacy prometheus-client surface (defradb may revert here later).
+	if v, ok := sum["go_goroutines"]; ok {
 		rows = append(rows, metricRow{"goroutines", fmt.Sprintf("%d", int(v))})
 	}
-	if v, ok := idx["go_memstats_heap_alloc_bytes"]; ok {
+	if v, ok := sum["go_memstats_heap_alloc_bytes"]; ok {
 		rows = append(rows, metricRow{"heap alloc", humanBytes(v)})
 	}
-	if v, ok := idx["go_gc_duration_seconds"]; ok {
-		// summary sample sum — express as ms to match the plan's example.
+	if v, ok := sum["go_gc_duration_seconds"]; ok {
 		rows = append(rows, metricRow{"gc pause (total)", fmt.Sprintf("%.1f ms", v*1000)})
 	}
-	if v, ok := idx["process_cpu_seconds_total"]; ok {
+	if v, ok := sum["process_cpu_seconds_total"]; ok {
 		rows = append(rows, metricRow{"cpu time (total)", fmt.Sprintf("%.0f ms", v*1000)})
+	}
+	// OTel runtime contrib + libp2p RPC (the actual set DefraDB ships
+	// today on the telemetry build tag). Counters first, then the one
+	// histogram-sum we can sensibly project to a single number.
+	if v, ok := sum["rpc_inbound_messages_total"]; ok {
+		rows = append(rows, metricRow{"inbound msgs", fmt.Sprintf("%d", int(v))})
+	}
+	if v, ok := sum["rpc_outbound_requests_total"]; ok {
+		rows = append(rows, metricRow{"outbound reqs", fmt.Sprintf("%d", int(v))})
+	}
+	if v, ok := sum["rpc_outbound_request_errors_total"]; ok {
+		rows = append(rows, metricRow{"outbound errors", fmt.Sprintf("%d", int(v))})
+	}
+	if v, ok := sum["go_schedule_duration_seconds"]; ok {
+		rows = append(rows, metricRow{"sched latency (sum)", fmt.Sprintf("%.1f ms", v*1000)})
+	}
+	if v, ok := sum["rpc_inbound_bytes"]; ok {
+		rows = append(rows, metricRow{"inbound bytes (sum)", humanBytes(v)})
+	}
+	if v, ok := sum["rpc_outbound_bytes"]; ok {
+		rows = append(rows, metricRow{"outbound bytes (sum)", humanBytes(v)})
 	}
 	return rows
 }
