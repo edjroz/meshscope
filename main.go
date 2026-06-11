@@ -156,6 +156,20 @@ func main() {
 		setupAutoReplicate(ctx, e, actionsByEndpoint, model.EndpointID(*autoReplicateFrom), subscribeCols)
 	}
 
+	// Startup banner: a single line so future "Events empty" reports
+	// can confirm the basics from defra-control.log alone.
+	{
+		bannerCtx, bannerCancel := context.WithTimeout(ctx, 3*time.Second)
+		if pi, err := e.PeerInfo(bannerCtx); err == nil {
+			log.Printf("local node: peerID=%s listen=%v subscribed=%v auto-replicate-from=%q",
+				pi.ID, pi.Addresses, subscribeCols, *autoReplicateFrom)
+		} else {
+			log.Printf("local node: PeerInfo unavailable (%v); subscribed=%v auto-replicate-from=%q",
+				err, subscribeCols, *autoReplicateFrom)
+		}
+		bannerCancel()
+	}
+
 	// Phase A: per-(endpoint, collection) sliding-window rate counters
 	// feeding the Progress tab. Constructed at start, populated by the
 	// reducer's MergeComplete/Update branches, and snapshot-read by

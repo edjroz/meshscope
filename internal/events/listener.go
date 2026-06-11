@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"log"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -114,6 +115,11 @@ func (l *Listener) pump(ctx context.Context, sub event.Subscription) {
 }
 
 func (l *Listener) dispatch(m event.Message) {
+	// v0.0.6: one line per delivery so an "Events tab empty" report
+	// can answer "did anything fire at all?" by grepping the log
+	// without cranking --log-level=debug. The local bus is the only
+	// source; one process worth of traffic is bounded.
+	log.Printf("events: bus delivered %s", m.Name)
 	switch m.Name {
 	case event.TopicPeerEventName:
 		ev, ok := m.Data.(event.TopicPeerEvent)

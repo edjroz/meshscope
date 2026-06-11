@@ -828,7 +828,7 @@ func viewCollections(s model.State, selected int) string {
 
 func viewEvents(s model.State, height int) string {
 	if len(s.Events) == 0 {
-		return dimStyle.Render("(no events yet)\n")
+		return dimStyle.Render("(no events yet — if you ran 'make stream-up' and --subscribe, check defra-control.log for 'events: bus delivered' lines; consider --auto-replicate-from seed)\n")
 	}
 	start := 0
 	if len(s.Events) > height {
