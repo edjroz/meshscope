@@ -45,6 +45,59 @@ func TestUpdateTabSwitchKeys(t *testing.T) {
 	}
 }
 
+// TestMouseClickOnTabBarSwitchesTab proves the v0.0.7 quick win: a
+// left-mouse-press on the tab bar row at the X-range corresponding to
+// a tab label switches m.tab to that index.
+func TestMouseClickOnTabBarSwitchesTab(t *testing.T) {
+	m := New()
+	m.width, m.height = 140, 30
+	// Tab labels are "[1] Overview", "  [2] Peers", … rendered on row 1
+	// when no lastResult line is present. Click roughly in the middle
+	// of the [2] Peers segment.
+	peersStart, _ := tabSpan(1)
+	next, _ := m.Update(tea.MouseMsg{
+		X: peersStart + 2, Y: tabBarRow(m),
+		Button: tea.MouseButtonLeft, Action: tea.MouseActionPress,
+	})
+	got := next.(Model).tab
+	if got != tabPeers {
+		t.Errorf("click on Peers tab label set tab to %d, want %d", got, tabPeers)
+	}
+}
+
+// TestMouseClickOnBodyRowSelectsRow proves clicking within a list
+// body updates selectedRow for the active tab. The body's top row
+// (just after the tab bar + blank line) corresponds to selection 0.
+func TestMouseClickOnBodyRowSelectsRow(t *testing.T) {
+	m := New()
+	m.width, m.height = 140, 30
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	snap := model.Snapshot{
+		At: at,
+		Peers: []model.PeerView{
+			{PeerID: "alice", Multiaddr: "/ip4/1.1.1.1/tcp/9171/p2p/alice"},
+			{PeerID: "bob", Multiaddr: "/ip4/2.2.2.2/tcp/9171/p2p/bob"},
+		},
+	}
+	next, _ := m.Update(snapshot.SnapshotMsg{Endpoint: model.LocalEndpoint, Snap: snap})
+	m = next.(Model)
+	// Switch to Peers tab via key first.
+	next, _ = m.Update(keyMsg("2"))
+	m = next.(Model)
+	// Click on what should be row index 1 (second peer = bob). The
+	// Peers body has a section header + a column header + data rows,
+	// so row index 1 lands 2 rows below the first data row. The exact
+	// offset is owned by viewPeers; we just assert that SOME body click
+	// changes selectedRow off zero.
+	next, _ = m.Update(tea.MouseMsg{
+		X: 5, Y: bodyTopRow(m) + 4,
+		Button: tea.MouseButtonLeft, Action: tea.MouseActionPress,
+	})
+	if next.(Model).selectedRow[tabPeers] == 0 {
+		t.Errorf("expected click to move selection off row 0; still 0")
+	}
+}
+
 func TestUpdateQuitKeyReturnsQuitCmd(t *testing.T) {
 	m := New()
 	_, cmd := m.Update(keyMsg("q"))
