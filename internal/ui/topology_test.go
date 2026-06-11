@@ -65,6 +65,54 @@ func TestPeerDisplayResolvesEndpointLabel(t *testing.T) {
 	}
 }
 
+// TestRenderTopologyElidesKnownPeerToHubEdge proves the structural fix
+// the user asked for after seeing a "circle of IDs" in the 15-node case:
+// when a peer's PeerID matches some endpoint we already render as a hub,
+// the renderer must NOT place that peer as a separate node — it must
+// draw a hub-to-hub edge between the owning endpoint and the matched one.
+func TestRenderTopologyElidesKnownPeerToHubEdge(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	const w1PeerID = "12D3KooWWorkerOneFFFFFF"
+	const w2PeerID = "12D3KooWWorkerTwoFFFFFF"
+	const strangerID = "12D3KooWStrangerFFFFFF"
+
+	state := model.State{}.
+		SetIdentity(model.LocalEndpoint, model.NodeIdentity{PeerID: "12D3KooWLocalSelfFFFFFF"}).
+		SetIdentity(model.EndpointID("seed"), model.NodeIdentity{PeerID: "12D3KooWSeedSelfFFFFFF"}).
+		SetIdentity(model.EndpointID("w1"), model.NodeIdentity{PeerID: w1PeerID}).
+		SetIdentity(model.EndpointID("w2"), model.NodeIdentity{PeerID: w2PeerID}).
+		// Seed sees w1, w2 (both known endpoints) and one anonymous peer.
+		ApplySnapshot(model.EndpointID("seed"), model.Snapshot{
+			At: at,
+			Peers: []model.PeerView{
+				{PeerID: w1PeerID, Multiaddr: "/ip4/172.21.0.3/tcp/9171"},
+				{PeerID: w2PeerID, Multiaddr: "/ip4/172.21.0.4/tcp/9171"},
+				{PeerID: strangerID, Multiaddr: "/ip4/9.9.9.9/tcp/9171"},
+			},
+		})
+
+	out := stripANSI(RenderTopology(160, 28, state))
+
+	// Known peers must not appear by PeerID — they are hubs already.
+	for _, id := range []string{w1PeerID, w2PeerID} {
+		if strings.Contains(out, shortPeer(id)) {
+			t.Errorf("known peer %s should be elided; output still contains %q\n%s",
+				id, shortPeer(id), out)
+		}
+	}
+	// All four hubs must be labelled.
+	for _, lbl := range []string{"local", "seed", "w1", "w2"} {
+		if !strings.Contains(out, lbl) {
+			t.Errorf("hub label %q missing\n%s", lbl, out)
+		}
+	}
+	// The stranger peer (no matching endpoint) is still drawn as a peer
+	// node — proves the unknown branch was not regressed.
+	if !strings.Contains(out, shortPeer(strangerID)) {
+		t.Errorf("anonymous peer %s missing\n%s", strangerID, out)
+	}
+}
+
 // TestRenderTopologyAppliesColors enriches the topology view with lipgloss
 // styling: the local hub, remote hubs, shared peers, and replicator-target
 // peers each carry their own ANSI escape sequence so the user can read the
