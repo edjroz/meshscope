@@ -533,11 +533,12 @@ func (g *rGrid) place(x, y int, label string, style *lipgloss.Style) {
 	}
 }
 
-// drawEdge picks a rune per step based on the actual neighbor delta
-// (─ horizontal, │ vertical, ╱╲ diagonal), so a line that mostly moves
-// horizontally renders as runs of ─ rather than the stair-stepped ╲╲
-// runs the previous implementation produced. The first cell from each
-// endpoint is left blank so the hub labels are not nibbled.
+// drawEdge picks ONE rune from the edge's overall slope and writes it
+// at every cell along the Bresenham-style path. A near-vertical line
+// is a stack of │, a near-horizontal one is a run of ─; lines with a
+// real diagonal angle pick ╱ or ╲. This is the fix for the user-visible
+// 'broken line' artifact, where the previous per-step rune choice
+// produced mixed ─/╱/│ stairs on near-axis slopes.
 func (g *rGrid) drawEdge(x0, y0, x1, y1 int) {
 	dx := x1 - x0
 	dy := y1 - y0
@@ -547,38 +548,49 @@ func (g *rGrid) drawEdge(x0, y0, x1, y1 int) {
 	}
 	stepX := float64(dx) / float64(steps)
 	stepY := float64(dy) / float64(steps)
-	prevX, prevY := x0, y0
+	r := edgeRune(dx, dy)
 	for i := 1; i < steps; i++ {
 		x := x0 + int(math.Round(float64(i)*stepX))
 		y := y0 + int(math.Round(float64(i)*stepY))
 		if y < 0 || y >= len(g.cells) || x < 0 || x >= len(g.cells[0]) {
-			prevX, prevY = x, y
 			continue
 		}
-		// Choose rune from the actual step direction so the line looks
-		// continuous instead of using one global slope-bucket.
-		ddx := x - prevX
-		ddy := y - prevY
-		r := stepRune(ddx, ddy)
 		if g.cells[y][x] == ' ' {
 			g.cells[y][x] = r
 			g.bands = append(g.bands, colorBand{row: y, start: x, end: x + 1, style: edgeStyle})
 		}
-		prevX, prevY = x, y
 	}
 }
 
-func stepRune(dx, dy int) rune {
+// edgeRune buckets a (dx, dy) into one of four line characters.
+// The 3:1 thresholds match the original stepRune's intent: a line
+// whose dy is more than 3x its dx is "vertical enough" to render as │,
+// and vice versa. Anything in between uses the diagonal that matches
+// the slope sign.
+func edgeRune(dx, dy int) rune {
+	ax := absInt(dx)
+	ay := absInt(dy)
 	switch {
-	case dy == 0:
+	case ay == 0:
 		return '─'
-	case dx == 0:
+	case ax == 0:
+		return '│'
+	case ay*3 < ax:
+		return '─'
+	case ax*3 < ay:
 		return '│'
 	case (dx > 0) == (dy > 0):
 		return '╲'
 	default:
 		return '╱'
 	}
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // String serializes the grid with color bands applied. Within a row,
