@@ -94,3 +94,31 @@ func TestParseEndpointFlagsRejectsTokenForUnknownName(t *testing.T) {
 		t.Errorf("token for unknown endpoint should error")
 	}
 }
+
+func TestParseSubscribeFlag(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"", nil},
+		{"User", []string{"User"}},
+		{"User,Post,Sensor,Event", []string{"User", "Post", "Sensor", "Event"}},
+		{"  User , Post  ,  Sensor  ", []string{"User", "Post", "Sensor"}},
+		{"User,,Post", []string{"User", "Post"}},
+		{"User,Post,User", []string{"User", "Post"}},
+		{",,,", nil},
+	}
+	for _, c := range cases {
+		t.Run(c.in, func(t *testing.T) {
+			got := parseSubscribeFlag(c.in)
+			if len(got) != len(c.want) {
+				t.Fatalf("parseSubscribeFlag(%q) = %v, want %v", c.in, got, c.want)
+			}
+			for i := range got {
+				if got[i] != c.want[i] {
+					t.Errorf("parseSubscribeFlag(%q)[%d] = %q, want %q", c.in, i, got[i], c.want[i])
+				}
+			}
+		})
+	}
+}
