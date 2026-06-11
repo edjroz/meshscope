@@ -13,6 +13,7 @@ import (
 	"github.com/edjroz/defra-control/internal/actions"
 	"github.com/edjroz/defra-control/internal/events"
 	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/defra-control/internal/otel"
 	"github.com/edjroz/defra-control/internal/remote"
 	"github.com/edjroz/defra-control/internal/snapshot"
 )
@@ -64,6 +65,13 @@ type Model struct {
 	// 3*tick; now is an injectable clock for deterministic tests.
 	tick time.Duration
 	now  func() time.Time
+
+	// otelSamples is the latest scraper snapshot. nil means no
+	// --prometheus flag, which the Metrics tab renders as an empty-state
+	// hint. Field name intentionally avoids `metrics` because Phase A
+	// claims that field name for its *metrics.Registry — Phase C merges
+	// the two without a rename dance this way.
+	otelSamples *otel.Snapshot
 }
 
 // New constructs a Model with no Actions adapters. Mutating keys
@@ -111,6 +119,15 @@ type clearResultMsg struct{}
 // interval — used to scale the stale threshold (3*tick).
 func (m Model) WithTick(d time.Duration) Model {
 	m.tick = d
+	return m
+}
+
+// WithMetricsSnapshot wires the OTel scraper's Snapshot into the
+// Model. The Snapshot is written to from a goroutine main.go spawns;
+// the Metrics tab's renderer reads it under that snapshot's mutex.
+// Pass a non-nil *otel.Snapshot to enable the Metrics tab.
+func (m Model) WithMetricsSnapshot(snap *otel.Snapshot) Model {
+	m.otelSamples = snap
 	return m
 }
 
@@ -273,6 +290,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Name: "replicator-failure", At: msg.At,
 			Summary: fmt.Sprintf("%s doc=%s", msg.PeerID, msg.DocID),
 		})
+		return m, nil
+
+	case otel.MetricsMsg:
+		// The scraper goroutine writes to its Snapshot directly, but
+		// it also sends a MetricsMsg through the program so the UI
+		// repaints on each scrape. If no snapshot is wired we drop
+		// the message — the user didn't ask for metrics.
+		if m.otelSamples != nil {
+			m.otelSamples.Apply(msg)
+		}
 		return m, nil
 	}
 	return m, nil
@@ -627,7 +654,7 @@ func (m Model) View() string {
 	case tabProgress:
 		b.WriteString(viewProgress(m.state, bodyHeight))
 	case tabMetrics:
-		b.WriteString(viewMetrics(m.state, bodyHeight))
+		b.WriteString(viewMetrics(m.otelSamples, bodyHeight))
 	}
 
 	b.WriteString("\n")
