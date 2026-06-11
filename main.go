@@ -154,6 +154,9 @@ func main() {
 	if *prometheus != "" {
 		otelSnap = otelpkg.NewSnapshot(*prometheus)
 		otelScraper = otelpkg.NewScraper(*prometheus, 0)
+		log.Printf("metrics: scraping %s every %s", *prometheus, *tick)
+	} else {
+		log.Printf("metrics: --prometheus is empty; Metrics tab will show the not-reachable hint")
 	}
 
 	p := tea.NewProgram(
