@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- `--schemas-dir PATH` flag — reads every `.graphql` in the directory
+  and adds it to the LOCAL node's schema on startup, before
+  `--subscribe` runs. Closes a v0.0.5 hole where `--subscribe User`
+  would fail with "collection not found" because the streamer-seeder
+  only added schemas to the seed, not to each consumer node. Demo
+  flow now passes `--schemas-dir deploy/schemas`.
 
 ## [0.0.5] - 2026-06-10
 ### Added

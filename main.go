@@ -43,6 +43,7 @@ func main() {
 		tick        = flag.Duration("tick", 2*time.Second, "snapshot poll interval")
 		prometheus  = flag.String("prometheus", otelpkg.DefaultScrapeURL, "Prometheus scrape URL exposed by the otel-collector (set to empty to disable the Metrics tab)")
 		subscribe   = flag.String("subscribe", "", "CSV of collection names to subscribe the local node to on startup so MergeComplete events flow into the Progress tab (e.g. --subscribe User,Post,Sensor,Event)")
+		schemasDir  = flag.String("schemas-dir", "", "directory of .graphql files to add to the local node's schema before subscribing — required so --subscribe finds the collection (default deploy/schemas in the demo flow)")
 	)
 	var p2pListen multiFlag
 	var bootstrap multiFlag
@@ -121,10 +122,19 @@ func main() {
 		actionsByEndpoint[src.EndpointID()] = src.Actions()
 	}
 
-	// v0.0.5: auto-subscribe the local node to the demo collections so
-	// the Progress tab actually receives MergeComplete events. The TUI
-	// listens to the LOCAL bus; without a subscription the seed's
-	// writes never propagate.
+	// v0.0.5: add demo schemas to the local node, then auto-subscribe to
+	// the named collections. The Progress tab needs MergeComplete events
+	// on the LOCAL bus; without a P2P subscription nothing flows. And
+	// subscription itself fails ("collection not found") unless the
+	// local node has the schema — the streamer-seeder only adds schemas
+	// to the seed.
+	if *schemasDir != "" {
+		schemaCtx, schemaCancel := context.WithTimeout(ctx, 30*time.Second)
+		if err := addSchemasFromDir(schemaCtx, e, *schemasDir); err != nil {
+			log.Printf("schemas-dir %s: %v", *schemasDir, err)
+		}
+		schemaCancel()
+	}
 	if cols := parseSubscribeFlag(*subscribe); len(cols) > 0 {
 		subCtx, subCancel := context.WithTimeout(ctx, 10*time.Second)
 		if err := actionsByEndpoint[model.LocalEndpoint].AddP2PCollections(subCtx, cols); err != nil {
@@ -225,6 +235,51 @@ func main() {
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "tui exited with error: %v\n", err)
 	}
+}
+
+// addSchemasFromDir reads every .graphql file in dir and adds each to
+// the embedded node's schema via e.Node.DB.AddCollection. Already-
+// present collections aren't an error — rig restarts pass through this
+// step unchanged, which is the common case. Used by --schemas-dir so
+// --subscribe doesn't fail with "collection not found" on a fresh
+// local store.
+func addSchemasFromDir(ctx context.Context, e *embed.Embedded, dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	names := make([]string, 0, len(entries))
+	for _, en := range entries {
+		if !en.IsDir() && strings.HasSuffix(en.Name(), ".graphql") {
+			names = append(names, en.Name())
+		}
+	}
+	// Sort for deterministic ordering, mirroring cmd/streamer.
+	for i := 1; i < len(names); i++ {
+		for j := i; j > 0 && names[j-1] > names[j]; j-- {
+			names[j-1], names[j] = names[j], names[j-1]
+		}
+	}
+	for _, name := range names {
+		path := filepath.Join(dir, name)
+		sdl, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", path, err)
+		}
+		cols, err := e.Node.DB.AddCollection(ctx, string(sdl))
+		if err != nil {
+			msg := err.Error()
+			if strings.Contains(msg, "already exists") || strings.Contains(msg, "duplicate") {
+				log.Printf("schemas: %s already present, skipping", name)
+				continue
+			}
+			return fmt.Errorf("add %s: %w", name, err)
+		}
+		for _, c := range cols {
+			log.Printf("schemas: added %s", c.Name)
+		}
+	}
+	return nil
 }
 
 func setupLogging(path, level string) error {

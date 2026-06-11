@@ -42,9 +42,15 @@ SEED_PID=$(docker exec defra-control-seed /defradb client p2p info \
 go run . \
   --bootstrap /ip4/127.0.0.1/tcp/9171/p2p/$SEED_PID \
   --endpoint seed=http://127.0.0.1:9181 \
+  --schemas-dir deploy/schemas \
   --subscribe User,Post,Sensor,Event \
   $(make -s scale-ports)
 ```
+
+`--schemas-dir` adds the demo `*.graphql` to the local node before
+`--subscribe` runs, since each DefraDB instance has its own schema
+registry. Without it, the subscribe call would error with
+"collection not found".
 
 After ~30 seconds:
 
