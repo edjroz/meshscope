@@ -24,7 +24,7 @@ const progressBarWidth = 30
 // collection), and falls back to a "no traffic yet" hint when the
 // registry is unset or empty.
 func viewProgress(m Model, _ int) string {
-	hint := dimStyle.Render("(no replication activity yet — run 'make stream-up')\n")
+	hint := dimStyle.Render("(no replication activity yet — run 'make stream-up' and re-launch with --subscribe User,Post,Sensor,Event so MergeComplete events flow to the local bus)\n")
 	if m.metrics == nil {
 		return hint
 	}

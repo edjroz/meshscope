@@ -42,6 +42,7 @@ func main() {
 		logFile     = flag.String("log-file", "./defra-control.log", "redirect DefraDB log output here (TUI uses the terminal)")
 		tick        = flag.Duration("tick", 2*time.Second, "snapshot poll interval")
 		prometheus  = flag.String("prometheus", otelpkg.DefaultScrapeURL, "Prometheus scrape URL exposed by the otel-collector (set to empty to disable the Metrics tab)")
+		subscribe   = flag.String("subscribe", "", "CSV of collection names to subscribe the local node to on startup so MergeComplete events flow into the Progress tab (e.g. --subscribe User,Post,Sensor,Event)")
 	)
 	var p2pListen multiFlag
 	var bootstrap multiFlag
@@ -118,6 +119,22 @@ func main() {
 		}
 		remoteSources = append(remoteSources, src)
 		actionsByEndpoint[src.EndpointID()] = src.Actions()
+	}
+
+	// v0.0.5: auto-subscribe the local node to the demo collections so
+	// the Progress tab actually receives MergeComplete events. The TUI
+	// listens to the LOCAL bus; without a subscription the seed's
+	// writes never propagate.
+	if cols := parseSubscribeFlag(*subscribe); len(cols) > 0 {
+		subCtx, subCancel := context.WithTimeout(ctx, 10*time.Second)
+		if err := actionsByEndpoint[model.LocalEndpoint].AddP2PCollections(subCtx, cols); err != nil {
+			// Non-fatal: surface in the log; the operator can still
+			// subscribe manually via the Collections tab.
+			log.Printf("subscribe %v: %v", cols, err)
+		} else {
+			log.Printf("subscribed local to %v", cols)
+		}
+		subCancel()
 	}
 
 	// Phase A: per-(endpoint, collection) sliding-window rate counters
