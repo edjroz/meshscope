@@ -17,6 +17,7 @@ import (
 
 	"github.com/edjroz/defra-control/internal/actions"
 	"github.com/edjroz/defra-control/internal/events"
+	"github.com/edjroz/defra-control/internal/metrics"
 	"github.com/edjroz/defra-control/internal/model"
 	embed "github.com/edjroz/defra-control/internal/node"
 	"github.com/edjroz/defra-control/internal/remote"
@@ -117,8 +118,14 @@ func main() {
 		actionsByEndpoint[src.EndpointID()] = src.Actions()
 	}
 
+	// Phase A: per-(endpoint, collection) sliding-window rate counters
+	// feeding the Progress tab. Constructed at start, populated by the
+	// reducer's MergeComplete/Update branches, and snapshot-read by
+	// viewProgress.
+	registry := metrics.NewRegistry()
+
 	p := tea.NewProgram(
-		ui.NewWithActionsByEndpoint(actionsByEndpoint).WithTick(*tick),
+		ui.NewWithActionsByEndpoint(actionsByEndpoint).WithTick(*tick).WithMetrics(registry),
 		tea.WithAltScreen(),
 		tea.WithContext(ctx),
 	)

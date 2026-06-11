@@ -12,6 +12,7 @@ import (
 
 	"github.com/edjroz/defra-control/internal/actions"
 	"github.com/edjroz/defra-control/internal/events"
+	"github.com/edjroz/defra-control/internal/metrics"
 	"github.com/edjroz/defra-control/internal/model"
 	"github.com/edjroz/defra-control/internal/remote"
 	"github.com/edjroz/defra-control/internal/snapshot"
@@ -64,6 +65,12 @@ type Model struct {
 	// 3*tick; now is an injectable clock for deterministic tests.
 	tick time.Duration
 	now  func() time.Time
+
+	// Phase A: replication rate counters. Nil when no Registry was wired
+	// (older callers / tests that use plain New()); viewProgress treats
+	// nil and "registry with no samples" the same — both show the
+	// empty-state hint.
+	metrics *metrics.Registry
 }
 
 // New constructs a Model with no Actions adapters. Mutating keys
@@ -111,6 +118,16 @@ type clearResultMsg struct{}
 // interval — used to scale the stale threshold (3*tick).
 func (m Model) WithTick(d time.Duration) Model {
 	m.tick = d
+	return m
+}
+
+// WithMetrics wires a *metrics.Registry into the model. The reducer's
+// MergeComplete / Update branches Observe into it; the Progress tab
+// reads back via Snapshot. Pass nil (or just don't call this) to keep
+// the tab in its empty-state mode — useful for tests that don't
+// exercise the rate path.
+func (m Model) WithMetrics(r *metrics.Registry) Model {
+	m.metrics = r
 	return m
 }
 
@@ -255,6 +272,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Name: "merge-complete", At: msg.At,
 			Summary: fmt.Sprintf("%s in %s from %s", msg.DocID, msg.CollectionID, msg.FromPeer),
 		})
+		// Attribute the merge to the endpoint that received it (ByPeer).
+		// Unknown peers (e.g. a remote node we haven't snapshotted yet)
+		// fall back to LocalEndpoint so the rate isn't silently dropped.
+		if m.metrics != nil {
+			ep := model.LocalEndpoint
+			if e, ok := endpointByPeerID(m.state)[msg.ByPeer]; ok {
+				ep = e.ID
+			}
+			m.metrics.Observe(metrics.Key{Endpoint: ep, Collection: msg.CollectionID}, msg.At)
+		}
 		return m, nil
 
 	case events.UpdateMsg:
@@ -262,6 +289,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Name: "update", At: msg.At,
 			Summary: fmt.Sprintf("%s in %s", msg.DocID, msg.CollectionID),
 		})
+		// UpdateMsg comes from the local node's own write path, so we
+		// always attribute it to LocalEndpoint.
+		if m.metrics != nil {
+			m.metrics.Observe(metrics.Key{Endpoint: model.LocalEndpoint, Collection: msg.CollectionID}, msg.At)
+		}
 		return m, nil
 
 	case StaleCheckMsg:
@@ -625,7 +657,7 @@ func (m Model) View() string {
 	case tabCollections:
 		b.WriteString(viewCollections(m.state, m.selectedRow[tabCollections]))
 	case tabProgress:
-		b.WriteString(viewProgress(m.state, bodyHeight))
+		b.WriteString(viewProgress(m, bodyHeight))
 	case tabMetrics:
 		b.WriteString(viewMetrics(m.state, bodyHeight))
 	}
