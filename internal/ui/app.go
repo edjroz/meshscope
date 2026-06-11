@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/lipgloss"
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -84,6 +85,72 @@ type Model struct {
 	// renders this under the selected row's schema so the operator can
 	// confirm data is actually landing.
 	collectionSamples map[string]CollectionSample
+
+	// v0.0.8: one viewport per tab so each body scrolls independently
+	// and keeps its YOffset across tab switches. Constructed lazily on
+	// the first ensureViewport call; SetContent is called from View
+	// on every render.
+	viewports map[tab]*viewport.Model
+}
+
+// tabHasSelection is true for tabs whose ↑/↓ moves a selectedRow
+// marker; false for read-only bodies where arrows scroll instead.
+func tabHasSelection(t tab) bool {
+	switch t {
+	case tabPeers, tabReplicators, tabCollections:
+		return true
+	}
+	return false
+}
+
+// activeViewport is a nil-safe helper for the current tab's viewport.
+// Returns nil if View hasn't rendered the tab yet (the viewport map
+// is populated lazily on first render).
+func (m *Model) activeViewport() *viewport.Model {
+	if m.viewports == nil {
+		return nil
+	}
+	return m.viewports[m.tab]
+}
+
+// scrollActive moves the active tab's viewport by `lines` rows. No-op
+// when the viewport isn't built yet (a key fired before first render).
+func (m *Model) scrollActive(lines int) {
+	vp := m.activeViewport()
+	if vp == nil {
+		return
+	}
+	if lines > 0 {
+		vp.ScrollDown(lines)
+	} else if lines < 0 {
+		vp.ScrollUp(-lines)
+	}
+}
+
+// ensureViewport returns the tab's viewport, creating it if needed
+// and applying the latest width/height without resetting YOffset. The
+// returned pointer is stable across calls — callers (View, key
+// handlers, mouse handler) can persist their own references safely.
+func (m *Model) ensureViewport(t tab, width, height int) *viewport.Model {
+	if m.viewports == nil {
+		// Defensive — New() initialises this; only nil for callers
+		// that constructed a Model{} literal.
+		m.viewports = map[tab]*viewport.Model{}
+	}
+	vp, ok := m.viewports[t]
+	if !ok {
+		v := viewport.New(width, height)
+		vp = &v
+		m.viewports[t] = vp
+		return vp
+	}
+	if vp.Width != width || vp.Height != height {
+		// Preserve YOffset: resize via direct field assignment instead
+		// of viewport.New (which would zero internal state).
+		vp.Width = width
+		vp.Height = height
+	}
+	return vp
 }
 
 // CollectionSampleMsg delivers a freshly-fetched batch of document
@@ -112,6 +179,12 @@ func New() Model {
 		actionsByEndpoint: map[model.EndpointID]actions.Actions{},
 		tick:              defaultTick,
 		now:               time.Now,
+		// viewports is initialised here so the lazily-mutated-by-View
+		// path actually propagates. Model is a value type and value
+		// receivers can't write through to the caller's copy unless the
+		// field is a reference (a map / slice / pointer) shared across
+		// copies — initialising once at New() time gives us that.
+		viewports: map[tab]*viewport.Model{},
 	}
 }
 
@@ -245,12 +318,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.MouseMsg:
+		// v0.0.8 mouse wheel: delegate to the active tab's viewport so
+		// scrolling Just Works in the same body region the click
+		// handlers operate on.
+		if msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown {
+			if vp := m.activeViewport(); vp != nil {
+				updated, cmd := vp.Update(tea.MouseMsg(msg))
+				m.viewports[m.tab] = &updated
+				return m, cmd
+			}
+			return m, nil
+		}
 		// v0.0.7 mouse: left-press on the tab bar switches tabs;
 		// left-press elsewhere is interpreted as a body-row click and
 		// updates selectedRow for the active tab. Right/middle and
 		// non-press actions are ignored — release/motion would just
-		// re-fire the same select, scroll-wheel needs its own routing
-		// via bubbles/viewport (Future Goals).
+		// re-fire the same select.
 		if msg.Button != tea.MouseButtonLeft || msg.Action != tea.MouseActionPress {
 			return m, nil
 		}
@@ -297,9 +380,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "8":
 			m.tab = tabMetrics
 		case "down", "j":
-			m.moveSelection(+1)
+			if tabHasSelection(m.tab) {
+				m.moveSelection(+1)
+			} else {
+				m.scrollActive(+1)
+			}
 		case "up", "k":
-			m.moveSelection(-1)
+			if tabHasSelection(m.tab) {
+				m.moveSelection(-1)
+			} else {
+				m.scrollActive(-1)
+			}
+		case "pgdown", "pgdn":
+			m.scrollActive(+5)
+		case "pgup":
+			m.scrollActive(-5)
+		case "home":
+			if vp := m.activeViewport(); vp != nil {
+				vp.GotoTop()
+			}
+		case "end":
+			if vp := m.activeViewport(); vp != nil {
+				vp.GotoBottom()
+			}
 		case "c":
 			if m.tab == tabPeers && m.actionsFor(model.LocalEndpoint) != nil {
 				m.openConnectModal()
@@ -771,24 +874,28 @@ func (m Model) View() string {
 		return b.String()
 	}
 
+	var body string
 	switch m.tab {
 	case tabOverview:
-		b.WriteString(viewOverviewAt(m.state, width, m.now()))
+		body = viewOverviewAt(m.state, width, m.now())
 	case tabPeers:
-		b.WriteString(viewPeers(m.state, m.selectedRow[tabPeers]))
+		body = viewPeers(m.state, m.selectedRow[tabPeers])
 	case tabReplicators:
-		b.WriteString(viewReplicators(m.state, m.selectedRow[tabReplicators]))
+		body = viewReplicators(m.state, m.selectedRow[tabReplicators])
 	case tabTopology:
-		b.WriteString(RenderTopology(width, bodyHeight, m.state))
+		body = RenderTopology(width, bodyHeight, m.state)
 	case tabEvents:
-		b.WriteString(viewEvents(m.state, bodyHeight))
+		body = viewEvents(m.state, bodyHeight)
 	case tabCollections:
-		b.WriteString(viewCollections(m.state, m.selectedRow[tabCollections], m.collectionSamples))
+		body = viewCollections(m.state, m.selectedRow[tabCollections], m.collectionSamples)
 	case tabProgress:
-		b.WriteString(viewProgress(m, bodyHeight))
+		body = viewProgress(m, bodyHeight)
 	case tabMetrics:
-		b.WriteString(viewMetrics(m.otelSamples, bodyHeight))
+		body = viewMetrics(m.otelSamples, bodyHeight)
 	}
+	vp := m.ensureViewport(m.tab, width, bodyHeight)
+	vp.SetContent(body)
+	b.WriteString(vp.View())
 
 	b.WriteString("\n")
 	b.WriteString(dimStyle.Render("q quit · 1-8 tab · ↑/↓ select · c connect · d disconnect · a add · s subscribe · u unsubscribe"))
