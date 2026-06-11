@@ -7,13 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Changed
+- **Topology readability pass.** Peers whose PeerID matches a registered
+  endpoint are now elided as hub-to-hub edges instead of placed as
+  separate centroid nodes — the "circle of IDs" artifact at 15+ workers
+  is gone when every worker is passed via `--endpoint NAME=URL`. Each
+  edge now picks one rune from its overall slope so near-vertical lines
+  stop emitting interloper `─` cells from per-step rounding (the
+  "broken line" artifact). All peer-label sites (star, multi-hub,
+  narrow fallback) resolve through a single `peerDisplay` helper so a
+  peer matching a known endpoint always shows that endpoint's friendly
+  label.
 - **Topology rendering enriched.** Multi-hub canvas now collapses each
   `(hub, peer-group)` to a single edge to the group's centroid, ending
   the v0.0.3 "stacked offset parallel lines" artifact when many peers
   shared a centroid. Hub layout is tighter (clamps `radiusX` so hubs no
-  longer get stranded in the corners of wide terminals). Edges pick
-  their rune per actual step so near-horizontal lines render as runs of
-  `─` instead of stair-stepping `╲╲`.
+  longer get stranded in the corners of wide terminals).
 - **Topology colors.** Cyan-bold for the local hub; green/yellow/red
   for remote hubs by `EndpointStatus`; bold blue for "bridge" peers
   (seen by more than one endpoint); bold magenta plus a `★` marker for

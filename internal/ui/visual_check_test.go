@@ -10,6 +10,7 @@ import (
 	"github.com/edjroz/defra-control/internal/model"
 )
 
+
 func TestVisualCheckTopology(t *testing.T) {
 	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
 	state := model.State{}.SetIdentity(model.LocalEndpoint, model.NodeIdentity{
@@ -25,6 +26,34 @@ func TestVisualCheckTopology(t *testing.T) {
 			fmt.Printf("--- w=%d h=%d ---\n%s\n", w, h, RenderTopology(w, h, state))
 		}
 	}
+}
+
+// TestVisualCheckMultiHubFifteenWorkers reproduces the user's 15-worker
+// scale-rig case at 210x35: local + seed + 15 workers, every worker
+// passed as a registered endpoint with a known PeerID, and each worker
+// reported as a peer of every other worker by seed. The expected
+// rendering is a 17-hub mesh with direct hub-to-hub edges and NO peer
+// nodes labelled by PeerID.
+func TestVisualCheckMultiHubFifteenWorkers(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+
+	workerPeerIDs := make([]string, 15)
+	state := model.State{}.
+		SetIdentity(model.LocalEndpoint, model.NodeIdentity{PeerID: "12D3KooWLocalSelfFFFFFF"}).
+		SetIdentity(model.EndpointID("seed"), model.NodeIdentity{PeerID: "12D3KooWSeedSelfFFFFFF"})
+	for i := 0; i < 15; i++ {
+		pid := fmt.Sprintf("12D3KooWWorker%02dSelfFFFFFF", i+1)
+		workerPeerIDs[i] = pid
+		state = state.SetIdentity(model.EndpointID(fmt.Sprintf("w%d", i+1)), model.NodeIdentity{PeerID: pid})
+	}
+	// Seed sees every worker as a peer (the typical scale-rig topology).
+	seedPeers := make([]model.PeerView, len(workerPeerIDs))
+	for i, pid := range workerPeerIDs {
+		seedPeers[i] = model.PeerView{PeerID: pid}
+	}
+	state = state.ApplySnapshot(model.EndpointID("seed"), model.Snapshot{At: at, Peers: seedPeers})
+
+	fmt.Printf("--- 15-worker scale rig at 210x35 ---\n%s\n", RenderTopology(210, 35, state))
 }
 
 // TestVisualCheckMultiHubFromUserScreenshot mirrors the four-endpoint
