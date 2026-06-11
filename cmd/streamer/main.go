@@ -4,6 +4,9 @@
 // a configurable rate. Used by the docker compose 'traffic' profile
 // to keep the Topology / Events / Progress / Metrics tabs busy.
 //
+// Uses only the Go standard library so it builds in any image without
+// needing the project's local-replace defradb dependency.
+//
 // Usage:
 //
 //	streamer schemas --endpoint URL --schemas-dir DIR
@@ -11,11 +14,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -23,8 +29,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/sourcenetwork/defradb/http"
 )
 
 func main() {
@@ -60,11 +64,6 @@ func runSchemas(argv []string) int {
 	dir := fs.String("schemas-dir", "deploy/schemas", "directory of .graphql files to add")
 	_ = fs.Parse(argv)
 
-	client, err := http.NewClient(*endpoint)
-	if err != nil {
-		log.Printf("streamer schemas: %v", err)
-		return 1
-	}
 	entries, err := os.ReadDir(*dir)
 	if err != nil {
 		log.Printf("streamer schemas: read dir %q: %v", *dir, err)
@@ -78,8 +77,10 @@ func runSchemas(argv []string) int {
 	}
 	sort.Strings(names)
 
+	client := &http.Client{Timeout: 30 * time.Second}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+
 	for _, name := range names {
 		path := filepath.Join(*dir, name)
 		sdl, err := os.ReadFile(path)
@@ -87,10 +88,9 @@ func runSchemas(argv []string) int {
 			log.Printf("streamer schemas: read %q: %v", path, err)
 			return 1
 		}
-		cols, err := client.AddCollection(ctx, string(sdl))
-		if err != nil {
+		if err := addCollection(ctx, client, *endpoint, string(sdl)); err != nil {
 			// AddCollection errors when the collection already exists.
-			// On a rig restart this is the common case, so log and
+			// On rig restart this is the common case, so log and
 			// continue rather than fail.
 			if strings.Contains(err.Error(), "already exists") || strings.Contains(err.Error(), "duplicate") {
 				log.Printf("streamer schemas: %s already present, skipping", name)
@@ -99,9 +99,7 @@ func runSchemas(argv []string) int {
 			log.Printf("streamer schemas: add %q: %v", name, err)
 			return 1
 		}
-		for _, c := range cols {
-			log.Printf("streamer schemas: added %s", c.Name)
-		}
+		log.Printf("streamer schemas: added %s", name)
 	}
 	return 0
 }
@@ -124,18 +122,13 @@ func runStream(argv []string) int {
 		return 2
 	}
 
-	client, err := http.NewClient(*endpoint)
-	if err != nil {
-		log.Printf("streamer stream: %v", err)
-		return 1
-	}
 	gen := newGenerator(*seed)
-
 	if probe := gen.next(*collection); probe == nil {
 		fmt.Fprintf(os.Stderr, "streamer stream: unknown collection %q (want User|Post|Sensor|Event)\n", *collection)
 		return 2
 	}
 
+	client := &http.Client{Timeout: 15 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sigCh := make(chan os.Signal, 1)
@@ -151,25 +144,66 @@ func runStream(argv []string) int {
 			return 0
 		case <-ticker.C:
 			doc := gen.next(*collection)
-			if err := writeDoc(ctx, client, *collection, doc); err != nil {
+			if err := writeDoc(ctx, client, *endpoint, *collection, doc); err != nil {
 				log.Printf("streamer stream: write %s: %v", *collection, err)
+				// Keep going on transient errors; docker compose's
+				// restart policy catches catastrophic failures.
 			}
 		}
 	}
 }
 
-// writeDoc executes a GraphQL create mutation against the endpoint.
-func writeDoc(ctx context.Context, client *http.Client, collection string, doc map[string]any) error {
+// addCollection POSTs the GraphQL SDL string to /api/v1/collections.
+// DefraDB accepts the raw SDL as the request body with no envelope.
+func addCollection(ctx context.Context, client *http.Client, endpoint, sdl string) error {
+	url := strings.TrimRight(endpoint, "/") + "/api/v1/collections"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(sdl))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "text/plain")
+	return do(client, req)
+}
+
+// writeDoc POSTs a GraphQL create mutation to /api/v1/graphql.
+func writeDoc(ctx context.Context, client *http.Client, endpoint, collection string, doc map[string]any) error {
 	input, err := json.Marshal(doc)
 	if err != nil {
 		return err
 	}
 	query := fmt.Sprintf("mutation { create_%s(input: %s) { _docID } }", collection, gqlObject(input))
-	result := client.ExecRequest(ctx, query)
-	if len(result.GQL.Errors) > 0 {
-		return fmt.Errorf("graphql: %v", result.GQL.Errors[0])
+	body, err := json.Marshal(map[string]string{"query": query})
+	if err != nil {
+		return err
 	}
-	return nil
+	url := strings.TrimRight(endpoint, "/") + "/api/v1/graphql"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return do(client, req)
+}
+
+func do(client *http.Client, req *http.Request) error {
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		// GraphQL responses can be 200 but still carry errors.
+		body, _ := io.ReadAll(resp.Body)
+		var env struct {
+			Errors []struct{ Message string } `json:"errors"`
+		}
+		if json.Unmarshal(body, &env) == nil && len(env.Errors) > 0 {
+			return fmt.Errorf("graphql: %s", env.Errors[0].Message)
+		}
+		return nil
+	}
+	body, _ := io.ReadAll(resp.Body)
+	return fmt.Errorf("http %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 }
 
 // gqlObject converts a JSON object (keys quoted, RFC 8259) into a
