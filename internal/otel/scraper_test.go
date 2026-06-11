@@ -73,3 +73,43 @@ func TestParseFiltersToAllowList(t *testing.T) {
 		t.Fatalf("len(samples)=%d, want 4 — samples: %+v", got, samples)
 	}
 }
+
+// promBodyJobLabel uses the `job` label form that the prometheus
+// exporter emits by default when the OTel resource attribute
+// `service.name` is mapped via target_info.
+const promBodyJobLabel = `# TYPE go_goroutines gauge
+go_goroutines{job="seed",instance="seed:8888"} 19
+go_goroutines{job="worker-3",instance="worker:8888"} 41
+`
+
+func TestParseServiceNamePopulatesEndpoint(t *testing.T) {
+	samples, err := Parse(strings.NewReader(promBody))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	gotByService := map[string]bool{}
+	for _, s := range samples {
+		gotByService[s.Endpoint] = true
+	}
+	for _, want := range []string{"seed", "worker-1"} {
+		if !gotByService[want] {
+			t.Errorf("service_name=%q never appeared as Sample.Endpoint; got %+v", want, gotByService)
+		}
+	}
+
+	// `job` is the prometheus-exporter default mapping; the parser
+	// must fall back to it when service_name is absent.
+	samples, err = Parse(strings.NewReader(promBodyJobLabel))
+	if err != nil {
+		t.Fatalf("Parse(jobLabel): %v", err)
+	}
+	endpoints := map[string]bool{}
+	for _, s := range samples {
+		endpoints[s.Endpoint] = true
+	}
+	for _, want := range []string{"seed", "worker-3"} {
+		if !endpoints[want] {
+			t.Errorf("job=%q never appeared as Sample.Endpoint; got %+v", want, endpoints)
+		}
+	}
+}
