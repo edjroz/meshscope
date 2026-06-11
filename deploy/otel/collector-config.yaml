@@ -1,0 +1,42 @@
+# OpenTelemetry Collector config consumed by the otel-collector
+# service in docker-compose.otel.yml. The TUI scrapes the
+# Prometheus exporter (host port 8889) on a tick.
+#
+# Pipelines: metrics only. Traces are accepted on the OTLP receivers
+# so DefraDB doesn't drop them at the sender, but we don't export
+# them anywhere — a future "Traces" tab will plug a trace pipeline
+# in here.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 1s
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    # send_timestamps lets the TUI see the original scrape time on
+    # restart; without it the exporter rebases timestamps to "now".
+    send_timestamps: true
+    # Keep resource attributes as labels so the prometheus exporter
+    # emits service_name="seed" / service_name="worker-N" — the TUI
+    # uses that label to bucket samples per endpoint.
+    resource_to_telemetry_conversion:
+      enabled: true
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus]
+  telemetry:
+    logs:
+      level: warn

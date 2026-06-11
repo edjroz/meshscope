@@ -1,0 +1,55 @@
+# OTel collector overlay. Layered onto the base compose file via
+#
+#   make scale-up OTEL=true
+#
+# which expands to `docker compose -f docker-compose.yml -f
+# docker-compose.otel.yml up ...`. The collector receives OTLP from
+# every defradb (seed + workers) and re-exports as Prometheus on
+# host port 8889 for the TUI to scrape.
+#
+# DefraDB picks up OTEL_EXPORTER_OTLP_ENDPOINT natively (see
+# defradb/internal/telemetry/otel.go); we set it on seed + every
+# scaled node so both end up in the collector.
+
+services:
+  otel-collector:
+    # Pinned tag — newer Contrib releases occasionally remove
+    # processors we depend on, and `:latest` is a footgun in compose.
+    image: otel/opentelemetry-collector-contrib:0.105.0
+    container_name: defra-control-otel-collector
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel/collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      # Prometheus exporter, scraped by the TUI from the host.
+      - "8889:8889"
+    networks:
+      - defra
+    healthcheck:
+      test: ["CMD", "/otelcol-contrib", "--help"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+
+  seed:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
+      OTEL_SERVICE_NAME: "seed"
+    depends_on:
+      otel-collector:
+        condition: service_started
+
+  node:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
+      # OTEL_SERVICE_NAME for the worker fleet: compose scales this
+      # service so every instance shares one name. The collector still
+      # tags samples with the container's hostname via the prometheus
+      # exporter, so individual workers remain distinguishable when
+      # needed; for the Metrics tab we lump them as "worker".
+      OTEL_SERVICE_NAME: "worker"
+    depends_on:
+      otel-collector:
+        condition: service_started
