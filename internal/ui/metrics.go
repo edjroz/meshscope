@@ -4,37 +4,48 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/edjroz/defra-control/internal/otel"
 )
 
-// viewMetrics renders the Metrics tab. Snapshot is nil when the user
-// didn't pass --prometheus, so the tab shows the make-target hint and
-// nothing else. When the snapshot is wired but empty (collector
-// reachable but quiet, or all samples filtered out), we show the same
-// hint with the configured URL — the operator should see exactly
-// where the scraper is pointed.
+// viewMetrics renders the Metrics tab. Distinguishes three empty
+// states so the user gets actionable info instead of always seeing
+// "not reachable":
 //
-// height is honored only loosely: the table is short enough that
-// scrolling isn't a concern at the supported endpoint counts.
+//   - snap == nil OR ScrapedAt.IsZero()  -> collector never reached;
+//     point at `make scale-up OTEL=true`.
+//   - scrapeErr != nil                   -> last scrape failed; show err.
+//   - Samples is empty after a successful scrape -> collector reached
+//     but every metric was filtered out; tell the user.
+//
+// height is honored only loosely: the table is short at the supported
+// endpoint counts.
 func viewMetrics(snap *otel.Snapshot, _ int) string {
 	url := snap.URL()
 	if url == "" {
 		url = otel.DefaultScrapeURL
 	}
-	samples, _, scrapeErr := snap.Read()
+	samples, scrapedAt, scrapeErr := snap.Read()
 	if len(samples) == 0 {
-		return renderMetricsEmptyHint(url, scrapeErr)
+		return renderMetricsEmptyHint(url, scrapedAt, scrapeErr)
 	}
 	return renderMetrics(samples, url, scrapeErr)
 }
 
-func renderMetricsEmptyHint(url string, scrapeErr error) string {
+func renderMetricsEmptyHint(url string, scrapedAt time.Time, scrapeErr error) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "OTel collector not reachable at %s\n", url)
-	fmt.Fprintf(&b, "Enable with `make scale-up OTEL=true`.\n")
-	if scrapeErr != nil {
-		fmt.Fprintf(&b, "Last error: %v\n", scrapeErr)
+	switch {
+	case scrapeErr != nil:
+		fmt.Fprintf(&b, "OTel collector scrape failed: %v\n", scrapeErr)
+		fmt.Fprintf(&b, "Source: %s\n", url)
+	case !scrapedAt.IsZero():
+		fmt.Fprintf(&b, "Collector reached, but no metrics in the allow-list passed.\n")
+		fmt.Fprintf(&b, "Source: %s\n", url)
+		fmt.Fprintf(&b, "If DefraDB is running with telemetry, give it a few ticks; otherwise check the rig was started with OTEL=true.\n")
+	default:
+		fmt.Fprintf(&b, "OTel collector not reachable at %s\n", url)
+		fmt.Fprintf(&b, "Enable with `make scale-up OTEL=true`.\n")
 	}
 	return dimStyle.Render(b.String())
 }
