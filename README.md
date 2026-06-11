@@ -48,6 +48,19 @@ go run . \
   $(make -s scale-ports)
 ```
 
+### v0.0.7 conveniences
+
+- **Tab 8 Metrics** is now per-instance — one section per
+  `seed` / `defra-control-scale-node-N` rather than fleet-aggregated.
+- **Tab 4 Topology** colors the seed yellow and any of local's
+  replicator targets magenta. Unhealthy endpoints still go yellow
+  (stale) or red (unreachable / p2p-disabled).
+- **Tab 6 Collections** expands the selected row with the schema
+  AND a refreshing sample of the most recent 5 `_docID`s — at-a-
+  glance confirmation that documents are landing.
+- **Mouse** — left-click on a tab label switches tabs; left-click on
+  a body row selects it. Most terminals work out of the box.
+
 Flag intent:
 - `--schemas-dir` adds the demo `*.graphql` to the local node so
   `--subscribe` can find them. Each DefraDB instance has its own
@@ -143,10 +156,13 @@ Package roles:
 - **Per-endpoint Progress** — the Progress tab currently shows only the
   local endpoint's view. A more architectural fix is per-endpoint
   GraphQL doc-count polling so remote endpoints' rates appear too.
-- **Per-instance Metrics** — every DefraDB instance currently labels
-  itself `service.name=DefraDB`, so the Metrics tab fleet-aggregates.
-  Needs a defradb-side patch (or `OTEL_RESOURCE_ATTRIBUTES` override)
-  to split per container.
+- **Free-form GraphQL query** — v0.0.7 ships an auto-sample (latest
+  doc-IDs for the selected collection); a future iteration adds a
+  user-typed query box and a results viewport.
+- **Mouse scroll on Events tab** — the Events tab uses a fixed
+  bottom-N window; `bubbles/viewport` wiring would add wheel-scroll.
+- **Field projection in Collection sample** — currently `_docID`-only;
+  the schema's first 2-3 scalar fields could project alongside.
 - **Per-document replication progress** — show which specific document
   landed where (today aggregate at collection level).
 - **OTel trace viewer** — the otel-collector pipeline already ingests

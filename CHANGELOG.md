@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-06-10
+### Added
+- **Per-instance OTel labels.** Each defradb container emits
+  `service.instance.id` via `OTEL_RESOURCE_ATTRIBUTES`; the seed is
+  hardcoded to `seed` and each scaled `node` container dynamically
+  exports its hostname. The scraper's endpoint-label precedence now
+  prefers `service_instance_id` over the fleet-wide `service_name=
+  DefraDB`. Result: the Metrics tab breaks down per-instance.
+- **Topology palette** — seed hubs render in yellow; hubs whose
+  PeerID appears as a target in `state.Replicators[LocalEndpoint]`
+  render in magenta. Status colors (stale / unreachable / bad) still
+  take precedence so an unhealthy seed turns yellow→red.
+- **Collections inline sample** — the selected row on tab 6 now
+  shows up to 5 recent `_docID`s alongside the schema, refreshed on
+  the snapshot tick. Confirms at a glance that data is actually
+  landing.
+- **Mouse** — `tea.WithMouseCellMotion()` is enabled; left-click on a
+  tab label switches tabs, left-click on a body row updates
+  `selectedRow` for the active tab.
+
+### Fixed
+- streamer's `create_<Collection>` mutation corrected to
+  `add_<Collection>` (DefraDB's actual create verb). Combined with
+  v0.0.6's auto-replicate, the Progress + Events tabs now fill
+  during the demo flow.
+- `setupAutoReplicate` deletes any prior replicator on the remote
+  before adding a fresh one, so a TUI restart's new random port
+  doesn't leave a stale dead-address replicator on seed.
+
 ## [0.0.6] - 2026-06-10
 ### Added
 - `--auto-replicate-from NAME` flag — references an `--endpoint NAME`
