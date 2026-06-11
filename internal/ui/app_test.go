@@ -282,6 +282,43 @@ func TestCollectionsTabShowsEmptyHintWhenNoCollections(t *testing.T) {
 	}
 }
 
+// TestCollectionsTabRendersDocumentSample expands the selected row
+// with both the schema (already covered) AND a small sample of recent
+// document IDs fetched from the local node. v0.0.7's inline-query
+// feature.
+func TestCollectionsTabRendersDocumentSample(t *testing.T) {
+	m := New()
+	m.width, m.height = 120, 30
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	snap := model.Snapshot{
+		At:             at,
+		P2PCollections: []string{"User"},
+		Schemas: []model.CollectionDef{
+			{Name: "User", Fields: []model.FieldDef{{Name: "name", Kind: "String"}}},
+		},
+	}
+	next, _ := m.Update(snapshot.SnapshotMsg{Endpoint: model.LocalEndpoint, Snap: snap})
+	m = next.(Model)
+	// Deliver a sample for User.
+	next, _ = m.Update(CollectionSampleMsg{
+		Collection: "User",
+		Docs:       []string{"bafy-doc-1", "bafy-doc-2", "bafy-doc-3"},
+		At:         at,
+	})
+	m = next.(Model)
+	next, _ = m.Update(keyMsg("6"))
+	out := stripANSI(next.(Model).View())
+
+	for _, want := range []string{"bafy-doc-1", "bafy-doc-2", "bafy-doc-3"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Collections tab missing sample doc ID %q; got:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(out, "3 docs") {
+		t.Errorf("expected a doc count summary like '3 docs'; got:\n%s", out)
+	}
+}
+
 // TestCollectionsTabShowsSchemaForSelectedRow expands the selected
 // collection row with its field list. Users get a glimpse of the
 // schema definition (name + kind) without leaving the TUI.
