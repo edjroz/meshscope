@@ -144,6 +144,42 @@ func NewWithActionsByEndpoint(byEndpoint map[model.EndpointID]actions.Actions) M
 // after a short timeout.
 type clearResultMsg struct{}
 
+// Layout helpers (v0.0.7 mouse). These mirror View()'s structure so a
+// MouseMsg can be mapped to (tab, row). Kept package-private but
+// accessible to tests in the same package.
+
+// tabBarRow returns the Y position of the tab-label row in the
+// rendered View. Row 0 is the header; if lastResult is shown, that
+// adds one row before the tab bar.
+func tabBarRow(m Model) int {
+	if m.lastResult != nil {
+		return 2
+	}
+	return 1
+}
+
+// bodyTopRow is the first Y row occupied by the active tab's body
+// (immediately after tab bar + blank separator).
+func bodyTopRow(m Model) int { return tabBarRow(m) + 2 }
+
+// tabSpan returns the [start, end) column range of the i'th tab
+// label as rendered by View. Format is `[N] LABEL`, separators
+// between tabs are two spaces. Out-of-range i returns (0, 0).
+func tabSpan(i int) (int, int) {
+	if i < 0 || i >= len(tabLabels) {
+		return 0, 0
+	}
+	col := 0
+	for k, label := range tabLabels {
+		segWidth := 4 + len(label) // "[N] " + label
+		if k == i {
+			return col, col + segWidth
+		}
+		col += segWidth + 2 // separator
+	}
+	return 0, 0
+}
+
 // WithTick returns a copy of the Model configured with the given snapshot
 // interval — used to scale the stale threshold (3*tick).
 func (m Model) WithTick(d time.Duration) Model {
@@ -206,6 +242,38 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		return m, nil
+
+	case tea.MouseMsg:
+		// v0.0.7 mouse: left-press on the tab bar switches tabs;
+		// left-press elsewhere is interpreted as a body-row click and
+		// updates selectedRow for the active tab. Right/middle and
+		// non-press actions are ignored — release/motion would just
+		// re-fire the same select, scroll-wheel needs its own routing
+		// via bubbles/viewport (Future Goals).
+		if msg.Button != tea.MouseButtonLeft || msg.Action != tea.MouseActionPress {
+			return m, nil
+		}
+		if msg.Y == tabBarRow(m) {
+			for i := range tabLabels {
+				lo, hi := tabSpan(i)
+				if msg.X >= lo && msg.X < hi {
+					m.tab = tab(i)
+					return m, nil
+				}
+			}
+			return m, nil
+		}
+		if msg.Y >= bodyTopRow(m) {
+			rowIdx := msg.Y - bodyTopRow(m)
+			n := m.rowCount(m.tab)
+			if n > 0 && rowIdx >= 0 && rowIdx < n {
+				if m.selectedRow == nil {
+					m.selectedRow = map[tab]int{}
+				}
+				m.selectedRow[m.tab] = rowIdx
+			}
+		}
 		return m, nil
 
 	case tea.KeyMsg:

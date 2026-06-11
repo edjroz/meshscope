@@ -198,6 +198,7 @@ func main() {
 			WithMetrics(registry).
 			WithMetricsSnapshot(otelSnap),
 		tea.WithAltScreen(),
+		tea.WithMouseCellMotion(),
 		tea.WithContext(ctx),
 	)
 

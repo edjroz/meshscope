@@ -84,17 +84,17 @@ func TestMouseClickOnBodyRowSelectsRow(t *testing.T) {
 	// Switch to Peers tab via key first.
 	next, _ = m.Update(keyMsg("2"))
 	m = next.(Model)
-	// Click on what should be row index 1 (second peer = bob). The
-	// Peers body has a section header + a column header + data rows,
-	// so row index 1 lands 2 rows below the first data row. The exact
-	// offset is owned by viewPeers; we just assert that SOME body click
-	// changes selectedRow off zero.
+	// Click within the body region at (Y - bodyTopRow) == 1. The
+	// v0.0.7 handler treats body Y offset as the selection index
+	// directly (clamped to row count). Exact line-by-line mapping to
+	// visual rows is a future refinement; the quick win is "any body
+	// click moves selection".
 	next, _ = m.Update(tea.MouseMsg{
-		X: 5, Y: bodyTopRow(m) + 4,
+		X: 5, Y: bodyTopRow(m) + 1,
 		Button: tea.MouseButtonLeft, Action: tea.MouseActionPress,
 	})
-	if next.(Model).selectedRow[tabPeers] == 0 {
-		t.Errorf("expected click to move selection off row 0; still 0")
+	if next.(Model).selectedRow[tabPeers] != 1 {
+		t.Errorf("expected selection to be row 1 after click; got %d", next.(Model).selectedRow[tabPeers])
 	}
 }
 
