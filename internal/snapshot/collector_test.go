@@ -8,7 +8,7 @@ import (
 
 	"github.com/sourcenetwork/defradb/client"
 
-	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/meshscope/internal/model"
 )
 
 type fakeSource struct {

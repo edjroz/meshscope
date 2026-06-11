@@ -6,7 +6,7 @@ import (
 	"github.com/sourcenetwork/defradb/client"
 	"github.com/sourcenetwork/defradb/client/options"
 
-	embed "github.com/edjroz/defra-control/internal/node"
+	embed "github.com/edjroz/meshscope/internal/node"
 )
 
 // embedded is the Actions adapter backed by a client.P2P, which in

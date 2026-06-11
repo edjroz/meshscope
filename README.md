@@ -1,7 +1,7 @@
-# defra-control
+# meshscope
 
 A terminal UI for monitoring a live [DefraDB](https://github.com/sourcenetwork/defradb)
-peer-to-peer network. `defra-control` **embeds DefraDB as a library** and runs
+peer-to-peer network. `meshscope` **embeds DefraDB as a library** and runs
 as a node itself, so it can subscribe directly to the in-process event bus
 instead of polling — peer join/leave, replicator state, and document merges
 appear in real time.
@@ -24,7 +24,7 @@ go run . \
 ```
 
 The TUI takes over the terminal (alt-screen). DefraDB's own logs are
-redirected to `./defra-control.log` so they don't corrupt the display.
+redirected to `./meshscope.log` so they don't corrupt the display.
 
 ## Demo flow (full v0.0.4+ feature surface)
 
@@ -36,7 +36,7 @@ the Progress tab fills.
 make build-defradb
 make stream-up SCALE=15 WORKER_PORTS=true OTEL=true
 
-SEED_PID=$(docker exec defra-control-seed /defradb client p2p info \
+SEED_PID=$(docker exec meshscope-seed /defradb client p2p info \
   | jq -r '.[0]' | awk -F'/p2p/' '{print $2}')
 
 go run . \
@@ -51,7 +51,7 @@ go run . \
 ### v0.0.7 conveniences
 
 - **Tab 8 Metrics** is now per-instance — one section per
-  `seed` / `defra-control-scale-node-N` rather than fleet-aggregated.
+  `seed` / `meshscope-scale-node-N` rather than fleet-aggregated.
 - **Tab 4 Topology** colors the seed yellow and any of local's
   replicator targets magenta. Unhealthy endpoints still go yellow
   (stale) or red (unreachable / p2p-disabled).
@@ -118,7 +118,7 @@ seed's 9171 published on the host:
 
 ```bash
 # grab the seed's PeerID
-docker exec defra-control-seed /defradb client p2p info
+docker exec meshscope-seed /defradb client p2p info
 
 # point the TUI at the seed (use 127.0.0.1, the bridge IP isn't host-routable)
 go run . --bootstrap /ip4/127.0.0.1/tcp/9171/p2p/12D3Koo...
@@ -175,7 +175,7 @@ Package roles:
   local node. A future iteration adds a `target: NAME` header line
   so `--endpoint` remote nodes are queryable too.
 - **Query history persistence** — currently an in-process ring of 10;
-  serializing to `~/.cache/defra-control/history` would survive
+  serializing to `~/.cache/meshscope/history` would survive
   restarts.
 - **Field projection in Collection sample** — currently `_docID`-only;
   the schema's first 2-3 scalar fields could project alongside.

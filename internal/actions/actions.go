@@ -8,7 +8,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/meshscope/internal/model"
 )
 
 // Actions is the subset of client.P2P the TUI mutates. Methods accept

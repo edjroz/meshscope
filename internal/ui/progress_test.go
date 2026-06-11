@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edjroz/defra-control/internal/metrics"
-	"github.com/edjroz/defra-control/internal/model"
-	"github.com/edjroz/defra-control/internal/snapshot"
+	"github.com/edjroz/meshscope/internal/metrics"
+	"github.com/edjroz/meshscope/internal/model"
+	"github.com/edjroz/meshscope/internal/snapshot"
 )
 
 // TestViewProgressEmptyHint — when no Registry is wired or no

@@ -1,4 +1,4 @@
-name: defra-control-scale
+name: meshscope-scale
 
 # Worker-ports overlay: publishes each scaled `node` worker's HTTP API on
 # the host so the TUI can reach it via --endpoint.

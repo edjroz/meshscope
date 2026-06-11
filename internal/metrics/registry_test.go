@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/meshscope/internal/model"
 )
 
 func TestRegistrySnapshotEmpty(t *testing.T) {

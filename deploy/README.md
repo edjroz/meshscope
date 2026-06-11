@@ -5,7 +5,7 @@ so the TUI can be exercised against a real P2P mesh.
 
 ## Image
 
-The compose file uses `${DEFRADB_IMAGE:-defra-control/defradb:dev}`. Build
+The compose file uses `${DEFRADB_IMAGE:-meshscope/defradb:dev}`. Build
 it from a local DefraDB checkout (the upstream repo ships a containerfile
 at `tools/defradb.containerfile`):
 

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/meshscope/internal/model"
 )
 
 // Key identifies a single per-(endpoint, collection) rate counter.

@@ -1,4 +1,4 @@
-name: defra-control-scale
+name: meshscope-scale
 
 # Scale rig: 1 seed node + N workers, all running defradb.
 #
@@ -16,8 +16,8 @@ name: defra-control-scale
 
 services:
   seed:
-    image: ${DEFRADB_IMAGE:-defra-control/defradb:dev}
-    container_name: defra-control-seed
+    image: ${DEFRADB_IMAGE:-meshscope/defradb:dev}
+    container_name: meshscope-seed
     command:
       - "start"
       - "--url=0.0.0.0:9181"
@@ -38,7 +38,7 @@ services:
       start_period: 3s
 
   node:
-    image: ${DEFRADB_IMAGE:-defra-control/defradb:dev}
+    image: ${DEFRADB_IMAGE:-meshscope/defradb:dev}
     depends_on:
       seed:
         condition: service_healthy
@@ -89,7 +89,7 @@ services:
   # (User, Post, Sensor, Event) to the seed. Idempotent — restarts skip
   # collections that already exist.
   streamer-seeder:
-    image: ${STREAMER_IMAGE:-defra-control/streamer:dev}
+    image: ${STREAMER_IMAGE:-meshscope/streamer:dev}
     build:
       context: ..
       dockerfile: deploy/streamer.Dockerfile
@@ -110,7 +110,7 @@ services:
   # the rig stays noisy even if defradb hiccups. Rates picked to give
   # the Progress tab visually distinct bars (User slow, Sensor fast).
   streamer-user:
-    image: ${STREAMER_IMAGE:-defra-control/streamer:dev}
+    image: ${STREAMER_IMAGE:-meshscope/streamer:dev}
     build:
       context: ..
       dockerfile: deploy/streamer.Dockerfile
@@ -124,7 +124,7 @@ services:
     command: ["stream", "--endpoint=http://seed:9181", "--collection=User",   "--rate=1/s", "--seed=1"]
 
   streamer-post:
-    image: ${STREAMER_IMAGE:-defra-control/streamer:dev}
+    image: ${STREAMER_IMAGE:-meshscope/streamer:dev}
     build:
       context: ..
       dockerfile: deploy/streamer.Dockerfile
@@ -138,7 +138,7 @@ services:
     command: ["stream", "--endpoint=http://seed:9181", "--collection=Post",   "--rate=3/s", "--seed=2"]
 
   streamer-sensor:
-    image: ${STREAMER_IMAGE:-defra-control/streamer:dev}
+    image: ${STREAMER_IMAGE:-meshscope/streamer:dev}
     build:
       context: ..
       dockerfile: deploy/streamer.Dockerfile
@@ -152,7 +152,7 @@ services:
     command: ["stream", "--endpoint=http://seed:9181", "--collection=Sensor", "--rate=10/s", "--seed=3"]
 
   streamer-event:
-    image: ${STREAMER_IMAGE:-defra-control/streamer:dev}
+    image: ${STREAMER_IMAGE:-meshscope/streamer:dev}
     build:
       context: ..
       dockerfile: deploy/streamer.Dockerfile

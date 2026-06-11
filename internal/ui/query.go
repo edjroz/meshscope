@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/edjroz/defra-control/internal/actions"
+	"github.com/edjroz/meshscope/internal/actions"
 )
 
 // QueryOverlay is the v0.0.8 free-form GraphQL prompt: a textarea on

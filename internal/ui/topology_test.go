@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
-	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/meshscope/internal/model"
 )
 
 // TestMain forces a color profile on the default lipgloss renderer so

@@ -11,8 +11,8 @@ import (
 	"github.com/sourcenetwork/defradb/client/options"
 	"github.com/sourcenetwork/defradb/node"
 
-	"github.com/edjroz/defra-control/internal/model"
-	"github.com/edjroz/defra-control/internal/snapshot"
+	"github.com/edjroz/meshscope/internal/model"
+	"github.com/edjroz/meshscope/internal/snapshot"
 )
 
 type Config struct {

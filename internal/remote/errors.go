@@ -7,7 +7,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/meshscope/internal/model"
 )
 
 // ClassifyError maps the kinds of error a remote DefraDB HTTP call can produce

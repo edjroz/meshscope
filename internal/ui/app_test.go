@@ -9,10 +9,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/edjroz/defra-control/internal/actions"
-	"github.com/edjroz/defra-control/internal/events"
-	"github.com/edjroz/defra-control/internal/model"
-	"github.com/edjroz/defra-control/internal/snapshot"
+	"github.com/edjroz/meshscope/internal/actions"
+	"github.com/edjroz/meshscope/internal/events"
+	"github.com/edjroz/meshscope/internal/model"
+	"github.com/edjroz/meshscope/internal/snapshot"
 )
 
 func TestNewModelDefaultsToOverviewTab(t *testing.T) {

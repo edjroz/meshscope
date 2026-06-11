@@ -11,13 +11,13 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/edjroz/defra-control/internal/actions"
-	"github.com/edjroz/defra-control/internal/events"
-	"github.com/edjroz/defra-control/internal/metrics"
-	"github.com/edjroz/defra-control/internal/model"
-	"github.com/edjroz/defra-control/internal/otel"
-	"github.com/edjroz/defra-control/internal/remote"
-	"github.com/edjroz/defra-control/internal/snapshot"
+	"github.com/edjroz/meshscope/internal/actions"
+	"github.com/edjroz/meshscope/internal/events"
+	"github.com/edjroz/meshscope/internal/metrics"
+	"github.com/edjroz/meshscope/internal/model"
+	"github.com/edjroz/meshscope/internal/otel"
+	"github.com/edjroz/meshscope/internal/remote"
+	"github.com/edjroz/meshscope/internal/snapshot"
 )
 
 type tab int
@@ -915,7 +915,7 @@ func (m Model) View() string {
 
 	var b strings.Builder
 
-	b.WriteString(headerStyle.Render("defra-control"))
+	b.WriteString(headerStyle.Render("meshscope"))
 	b.WriteString("  ")
 	b.WriteString(dimStyle.Render("PeerID: " + shortPeer(m.state.LocalIdentity().PeerID)))
 	b.WriteString("  ")
@@ -1134,7 +1134,7 @@ func viewCollections(s model.State, selected int, samples map[string]CollectionS
 
 func viewEvents(s model.State, height int) string {
 	if len(s.Events) == 0 {
-		return dimStyle.Render("(no events yet — if you ran 'make stream-up' and --subscribe, check defra-control.log for 'events: bus delivered' lines; consider --auto-replicate-from seed)\n")
+		return dimStyle.Render("(no events yet — if you ran 'make stream-up' and --subscribe, check meshscope.log for 'events: bus delivered' lines; consider --auto-replicate-from seed)\n")
 	}
 	start := 0
 	if len(s.Events) > height {

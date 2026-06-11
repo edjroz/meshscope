@@ -1,5 +1,5 @@
 DEFRADB_REPO ?= $(HOME)/Repos/defradb
-DEFRADB_IMAGE ?= defra-control/defradb:dev
+DEFRADB_IMAGE ?= meshscope/defradb:dev
 SCALE ?= 5
 # WORKER_PORTS=true publishes each scaled worker's HTTP API on a host port
 # in the range BASE_WORKER_PORT..MAX_WORKER_PORT so the TUI can reach them
@@ -34,7 +34,7 @@ test-int:
 	go test -tags integration ./...
 
 build:
-	go build -o defra-control .
+	go build -o meshscope .
 
 build-defradb:
 	docker build \
@@ -48,7 +48,7 @@ build-defradb:
 build-streamer:
 	docker build \
 	  -f deploy/streamer.Dockerfile \
-	  -t defra-control/streamer:dev \
+	  -t meshscope/streamer:dev \
 	  .
 
 scale-up:
@@ -62,7 +62,7 @@ endif
 # Uses POSIX shell + grep + sed so it works on macOS's BSD awk (which
 # lacks gawk's match-capture syntax).
 scale-ports:
-	@docker ps --filter "label=com.docker.compose.project=defra-control-scale" \
+	@docker ps --filter "label=com.docker.compose.project=meshscope-scale" \
 	  --filter "label=com.docker.compose.service=node" \
 	  --format '{{.Names}}|{{.Ports}}' \
 	| while IFS='|' read name ports; do \

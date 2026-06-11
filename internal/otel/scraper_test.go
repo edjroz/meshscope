@@ -76,8 +76,8 @@ otelcol_receiver_accepted_metric_points{receiver="otlp"} 99
 func TestParsePrefersServiceInstanceID(t *testing.T) {
 	const body = `# HELP go_goroutines Number of goroutines.
 # TYPE go_goroutines gauge
-go_goroutines{service_name="DefraDB",service_instance_id="defra-control-seed"} 32
-go_goroutines{service_name="DefraDB",service_instance_id="defra-control-scale-node-3"} 27
+go_goroutines{service_name="DefraDB",service_instance_id="meshscope-seed"} 32
+go_goroutines{service_name="DefraDB",service_instance_id="meshscope-scale-node-3"} 27
 `
 	samples, err := Parse(strings.NewReader(body))
 	if err != nil {
@@ -88,8 +88,8 @@ go_goroutines{service_name="DefraDB",service_instance_id="defra-control-scale-no
 		got[s.Endpoint] = s.Value
 	}
 	want := map[string]float64{
-		"defra-control-seed":              32,
-		"defra-control-scale-node-3":      27,
+		"meshscope-seed":              32,
+		"meshscope-scale-node-3":      27,
 	}
 	for k, v := range want {
 		if got[k] != v {

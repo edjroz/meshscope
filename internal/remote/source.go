@@ -12,8 +12,8 @@ import (
 
 	"github.com/sourcenetwork/defradb/client"
 
-	"github.com/edjroz/defra-control/internal/model"
-	"github.com/edjroz/defra-control/internal/snapshot"
+	"github.com/edjroz/meshscope/internal/model"
+	"github.com/edjroz/meshscope/internal/snapshot"
 )
 
 // Source is a snapshot.Source backed by a remote DefraDB node's HTTP API.

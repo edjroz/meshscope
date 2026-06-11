@@ -1,4 +1,4 @@
-module github.com/edjroz/defra-control
+module github.com/edjroz/meshscope
 
 go 1.25.9
 

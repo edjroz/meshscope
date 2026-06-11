@@ -15,15 +15,15 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/sourcenetwork/corelog"
 
-	"github.com/edjroz/defra-control/internal/actions"
-	"github.com/edjroz/defra-control/internal/events"
-	"github.com/edjroz/defra-control/internal/metrics"
-	"github.com/edjroz/defra-control/internal/model"
-	embed "github.com/edjroz/defra-control/internal/node"
-	otelpkg "github.com/edjroz/defra-control/internal/otel"
-	"github.com/edjroz/defra-control/internal/remote"
-	"github.com/edjroz/defra-control/internal/snapshot"
-	"github.com/edjroz/defra-control/internal/ui"
+	"github.com/edjroz/meshscope/internal/actions"
+	"github.com/edjroz/meshscope/internal/events"
+	"github.com/edjroz/meshscope/internal/metrics"
+	"github.com/edjroz/meshscope/internal/model"
+	embed "github.com/edjroz/meshscope/internal/node"
+	otelpkg "github.com/edjroz/meshscope/internal/otel"
+	"github.com/edjroz/meshscope/internal/remote"
+	"github.com/edjroz/meshscope/internal/snapshot"
+	"github.com/edjroz/meshscope/internal/ui"
 )
 
 type multiFlag []string
@@ -33,13 +33,13 @@ func (m *multiFlag) Set(s string) error { *m = append(*m, s); return nil }
 
 func main() {
 	var (
-		storePath   = flag.String("store", "./defra-control-data", "badger store path (ignored if --ephemeral)")
+		storePath   = flag.String("store", "./meshscope-data", "badger store path (ignored if --ephemeral)")
 		ephemeral   = flag.Bool("ephemeral", false, "use in-memory badger; discard state on exit")
 		httpAddr    = flag.String("http", "127.0.0.1:9281", "embedded HTTP API bind address (--no-http to disable)")
 		disableHTTP = flag.Bool("no-http", false, "do not start the embedded HTTP API server")
 		disableP2P  = flag.Bool("no-p2p", false, "do not start the libp2p subsystem")
 		logLevel    = flag.String("log-level", "error", "log level for DefraDB output (error|warn|info|debug)")
-		logFile     = flag.String("log-file", "./defra-control.log", "redirect DefraDB log output here (TUI uses the terminal)")
+		logFile     = flag.String("log-file", "./meshscope.log", "redirect DefraDB log output here (TUI uses the terminal)")
 		tick        = flag.Duration("tick", 2*time.Second, "snapshot poll interval")
 		prometheus  = flag.String("prometheus", otelpkg.DefaultScrapeURL, "Prometheus scrape URL exposed by the otel-collector (set to empty to disable the Metrics tab)")
 		subscribe   = flag.String("subscribe", "", "CSV of collection names to subscribe the local node to on startup so MergeComplete events flow into the Progress tab (e.g. --subscribe User,Post,Sensor,Event)")
@@ -157,7 +157,7 @@ func main() {
 	}
 
 	// Startup banner: a single line so future "Events empty" reports
-	// can confirm the basics from defra-control.log alone.
+	// can confirm the basics from meshscope.log alone.
 	{
 		bannerCtx, bannerCancel := context.WithTimeout(ctx, 3*time.Second)
 		if pi, err := e.PeerInfo(bannerCtx); err == nil {

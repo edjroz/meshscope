@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/meshscope/internal/model"
 )
 
 // fakeDefra spins up a httptest.Server that answers the subset of DefraDB's

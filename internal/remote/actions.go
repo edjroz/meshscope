@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/edjroz/defra-control/internal/actions"
+	"github.com/edjroz/meshscope/internal/actions"
 )
 
 // Actions returns an actions.Actions adapter that talks to this remote

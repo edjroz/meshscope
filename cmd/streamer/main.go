@@ -1,4 +1,4 @@
-// Command streamer is a small traffic generator for the defra-control
+// Command streamer is a small traffic generator for the meshscope
 // scale rig: it adds the demo collections in deploy/schemas/ to a
 // running DefraDB endpoint, then writes random documents into them at
 // a configurable rate. Used by the docker compose 'traffic' profile
@@ -51,7 +51,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, `streamer — demo traffic generator for defra-control's scale rig
+	fmt.Fprintln(os.Stderr, `streamer — demo traffic generator for meshscope's scale rig
 
 usage:
   streamer schemas --endpoint URL --schemas-dir DIR

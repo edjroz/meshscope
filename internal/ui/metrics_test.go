@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/edjroz/defra-control/internal/otel"
+	"github.com/edjroz/meshscope/internal/otel"
 )
 
 // TestViewMetricsEmptyHintNoSnapshot is the no-scraper case: the

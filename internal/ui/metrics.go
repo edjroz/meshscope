@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/edjroz/defra-control/internal/otel"
+	"github.com/edjroz/meshscope/internal/otel"
 )
 
 // viewMetrics renders the Metrics tab. Distinguishes three empty

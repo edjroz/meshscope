@@ -11,7 +11,7 @@ import (
 
 	defrahttp "github.com/sourcenetwork/defradb/http"
 
-	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/meshscope/internal/model"
 )
 
 func TestClassifyErrorNil(t *testing.T) {

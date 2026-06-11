@@ -71,7 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because the streamer-seeder only added schemas to the seed.
 - Listener emits one log line per event the local bus delivers
   (`events: bus delivered <name>`), so future "Events tab empty"
-  reports can diagnose themselves with `grep` on `defra-control.log`.
+  reports can diagnose themselves with `grep` on `meshscope.log`.
 - Startup banner: `local node: peerID=… listen=[…] subscribed=[…]
   auto-replicate-from="…"` after embed.Start + subscribe + auto-
   replicate finish.
@@ -96,7 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   actually flow into the Progress tab. Recommended demo:
   `--subscribe User,Post,Sensor,Event` paired with `make stream-up`.
 - Startup log line `metrics: scraping <URL> every <tick>` in
-  `defra-control.log` so future "Metrics empty" reports have a
+  `meshscope.log` so future "Metrics empty" reports have a
   breadcrumb to follow.
 
 ### Fixed
@@ -231,7 +231,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.0.1] - 2026-06-10
 ### Added
-- Initial scaffolding for `defra-control`, an embedded-node TUI for DefraDB.
+- Initial scaffolding for `meshscope`, an embedded-node TUI for DefraDB.
 - Bubble Tea UI with Overview, Peers, Replicators, Topology, Events tabs.
 - In-process subscription to the DefraDB event bus for real-time updates.
 - Periodic snapshot collector as a self-healing fallback for missed events.
