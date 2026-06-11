@@ -35,6 +35,26 @@ func parseEndpointFlag(raw string) (name, url string, err error) {
 	return name, url, nil
 }
 
+// pickReplicableMultiaddr returns the first multiaddr in the list that
+// isn't loopback or the unspecified address — i.e. an address a
+// remote peer could actually dial. Used by --auto-replicate-from when
+// asking a remote endpoint to AddReplicator targeting the local node.
+// Returns "" if no usable address is present.
+func pickReplicableMultiaddr(addrs []string) string {
+	for _, a := range addrs {
+		if a == "" {
+			continue
+		}
+		if strings.HasPrefix(a, "/ip4/127.0.0.1/") || strings.HasPrefix(a, "/ip4/0.0.0.0/") {
+			continue
+		}
+		// (We deliberately keep IPv6 loopbacks out of scope; defradb's
+		// p2p layer is IPv4-first and the demo rig is IPv4-only.)
+		return a
+	}
+	return ""
+}
+
 // parseSubscribeFlag turns "User,Post,Sensor,Event" into a clean slice of
 // collection names: trims whitespace, drops empty segments, deduplicates
 // (first-occurrence wins). Returns nil for an empty or whitespace-only
