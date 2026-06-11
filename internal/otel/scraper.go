@@ -248,13 +248,21 @@ func IsAllowedMetric(name string) bool {
 		return false
 	}
 	switch name {
-	case "go_goroutines", "go_gc_duration_seconds":
+	case "go_goroutines", "go_gc_duration_seconds",
+		// OTel runtime contrib (the actual family DefraDB ships
+		// today on -tags telemetry).
+		"go_schedule_duration_seconds":
 		return true
 	}
 	if strings.HasPrefix(name, "go_memstats_") {
 		return true
 	}
 	if strings.HasPrefix(name, "process_cpu_") {
+		return true
+	}
+	// libp2p RPC instruments (inbound/outbound counters, latency, byte
+	// histograms). Same prefix family — accept the lot.
+	if strings.HasPrefix(name, "rpc_") {
 		return true
 	}
 	return false
