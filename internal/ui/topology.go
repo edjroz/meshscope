@@ -17,7 +17,9 @@ const narrowThreshold = 60
 var (
 	hubLocalStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("14")).Bold(true) // cyan, our own node
 	hubOKStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("10")).Bold(true) // green
-	hubStaleStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("11")).Bold(true) // yellow
+	hubSeedStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("11")).Bold(true) // yellow — the rig's anchor
+	hubReplicatorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("13")).Bold(true) // magenta — replicator target
+	hubStaleStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("11")).Bold(true) // yellow (status overrides role)
 	hubBadStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Bold(true)  // red
 	peerExclusiveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("7"))             // light gray
 	peerSharedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("4")).Bold(true)  // blue — bridges hubs
@@ -400,39 +402,70 @@ func renderMultiHub(width, height int, state model.State) string {
 	}
 
 	// Hubs always labelled, drawn last so they win over edges.
+	hubReplicatorTargetIDs := localReplicatorTargets(state)
 	for _, h := range hubs {
 		lbl := "◆ " + h.ep.Label
-		style := hubStyleFor(h.ep)
+		style := hubStyleFor(h.ep, hubReplicatorTargetIDs)
 		g.place(h.x-visibleLen(lbl)/2, h.y, lbl, style)
 	}
 
 	return g.String()
 }
 
-// hubStyleFor picks a hub color: cyan for the local endpoint, then
-// green/yellow/red based on EndpointStatus for remote ones.
-func hubStyleFor(e model.Endpoint) *lipgloss.Style {
-	if e.Local || e.ID == model.LocalEndpoint {
-		return &hubLocalStyle
-	}
+// hubStyleFor picks a hub color. Precedence (v0.0.7):
+//  1. unhealthy status (stale / unreachable / unauthorized / p2p-disabled)
+//     always wins — the rig's anchor turning red is more important
+//     than its role.
+//  2. local endpoint                       → cyan
+//  3. endpoint named "seed"                → yellow (rig anchor)
+//  4. endpoint is a replicator target on the LOCAL node's replicators
+//     map — meaning local pushes data here                       → magenta
+//  5. otherwise                            → green
+//
+// replicatorTargetIDs is the precomputed set passed by the caller so we
+// do not re-walk state on every hub.
+func hubStyleFor(e model.Endpoint, replicatorTargetIDs map[string]struct{}) *lipgloss.Style {
 	switch e.Status {
 	case model.EndpointStale:
 		return &hubStaleStyle
 	case model.EndpointUnreachable, model.EndpointUnauthorized, model.EndpointP2PDisabled:
 		return &hubBadStyle
-	default:
-		return &hubOKStyle
 	}
+	if e.Local || e.ID == model.LocalEndpoint {
+		return &hubLocalStyle
+	}
+	if e.ID == "seed" {
+		return &hubSeedStyle
+	}
+	if e.Identity.PeerID != "" {
+		if _, ok := replicatorTargetIDs[e.Identity.PeerID]; ok {
+			return &hubReplicatorStyle
+		}
+	}
+	return &hubOKStyle
 }
 
 // replicatorTargets returns the set of peer ids that appear as the target
-// of a replicator on any endpoint.
+// of a replicator on any endpoint. Used for peer-node coloring (a peer
+// dot becomes magenta when ANY endpoint replicates to it).
 func replicatorTargets(s model.State) map[string]struct{} {
 	out := map[string]struct{}{}
 	for _, byEndpoint := range s.Replicators {
 		for pid := range byEndpoint {
 			out[pid] = struct{}{}
 		}
+	}
+	return out
+}
+
+// localReplicatorTargets is the LOCAL-only equivalent: peer ids the
+// local node's replicators push to. Used for hub coloring so the
+// magenta highlight means "this hub is one of my outbound replication
+// targets", matching the user's mental model of "my data flows here".
+func localReplicatorTargets(s model.State) map[string]struct{} {
+	out := map[string]struct{}{}
+	for pid := range s.Replicators[model.LocalEndpoint] {
+		out[pid] = struct{}{}
 	}
 	return out
 }
