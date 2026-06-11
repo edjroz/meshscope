@@ -88,18 +88,22 @@ Package roles:
 
 ## Future goals
 
-- **Mutating operations** — connect/disconnect peers, add/remove replicators,
-  subscribe/unsubscribe collections from inside the TUI.
-- **Multi-endpoint mesh topology** — point the TUI at several DefraDB nodes
-  simultaneously and render the union graph.
-- **Replication progress bars** — derive per-collection sync progress from
-  `MergeComplete` + `Update` event volume.
-- **Optional OpenTelemetry consumption** — when the target node was built
-  with the `telemetry` build tag, consume its OTLP metrics directly.
+- **Per-document replication progress** — show which specific document
+  landed where (today the Progress tab aggregates at the collection level).
+- **OTel trace viewer** — the otel-collector pipeline already ingests
+  traces alongside metrics; surface them in a future Traces tab.
+- **Authenticated Prometheus / OTel endpoints** — currently the scraper
+  assumes the collector is on loopback; add `--prometheus-auth bearer:TOKEN`
+  for production rigs.
+- **Production-grade traffic generator** — the v0.0.4 streamer is for
+  demos; benchmarking workloads need separate tooling (rate-bound, mix
+  control, multi-target).
 - **Recorded sessions** — `--record session.jsonl` to capture events for
   offline replay and demos.
 - **Alert view** — surface `ReplicatorFailure` bursts as a dedicated panel.
 - **Configurable themes** — Lip Gloss styles selectable via `--theme`.
+- **WebGL companion** — additive browser viewer rendering the same
+  `model.State` as a rotatable 3D mesh (TUI's ASCII Topology tab stays).
 
 ## License
 

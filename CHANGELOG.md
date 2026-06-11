@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.0.4] - 2026-06-10
+### Added
+- **Streaming traffic generator** — new `cmd/streamer` Go binary with
+  two subcommands (`schemas` to add four demo GraphQL schemas:
+  `User`/`Post`/`Sensor`/`Event`; `stream` to push random docs at a
+  configurable rate). New docker-compose `traffic` profile wires one
+  seeder + four continuous streamers via
+  `make stream-up SCALE=N WORKER_PORTS=true`.
+- **Replication progress bars** (tab 7 — "Progress") — per
+  `(endpoint, collection)` sliding-window rate counters fed by the
+  existing `MergeComplete` / `Update` event listener, rendered as
+  `bubbles/progress` bars saturating at a tunable target (default
+  60/min ≈ 1 doc/s).
+- **OpenTelemetry consumption** (tab 8 — "Metrics") — opt-in
+  otel-collector container via `make scale-up OTEL=true`; new
+  `internal/otel` package scrapes Prometheus exposition from the
+  collector, filters to runtime metrics (goroutines, heap, GC, CPU),
+  and renders one section per endpoint. Configurable via the
+  `--prometheus URL` flag.
+- New Makefile targets: `stream-up` / `stream-down` / `stream-logs`,
+  `build-streamer`. `OTEL=true` overlay composes with existing
+  `WORKER_PORTS=true`.
+
 ### Changed
 - **Topology readability pass.** Peers whose PeerID matches a registered
   endpoint are now elided as hub-to-hub edges instead of placed as
