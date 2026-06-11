@@ -144,6 +144,77 @@ func TestRenderTopologyElidesKnownPeerToHubEdge(t *testing.T) {
 	}
 }
 
+// TestRenderTopologySeedHubIsYellow proves the v0.0.7 palette change:
+// a hub named "seed" (the demo rig's anchor) renders in yellow
+// (ANSI 11), distinct from regular OK remote hubs (green ANSI 10).
+// Replicator-target hubs render in magenta.
+func TestRenderTopologySeedHubIsYellow(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	state := model.State{}.
+		SetIdentity(model.LocalEndpoint, model.NodeIdentity{PeerID: "12D3KooWLocalSelf"}).
+		SetIdentity(model.EndpointID("seed"), model.NodeIdentity{PeerID: "12D3KooWSeedSelf"}).
+		SetIdentity(model.EndpointID("w1"), model.NodeIdentity{PeerID: "12D3KooWWorkerOne"}).
+		ApplySnapshot(model.LocalEndpoint, model.Snapshot{
+			At: at,
+			// Local has a replicator targeting w1 — that hub should render magenta.
+			Replicators: []model.ReplicatorView{
+				{PeerID: "12D3KooWWorkerOne", Collections: []string{"User"}, Status: model.ReplicatorActive},
+			},
+		}).
+		ApplySnapshot(model.EndpointID("seed"), model.Snapshot{
+			At:    at,
+			Peers: []model.PeerView{{PeerID: "12D3KooWStrangerAA"}},
+		})
+
+	out := RenderTopology(140, 22, state)
+
+	// Seed label wrapped in yellow (ANSI 38;5;11 or bold 33 / 93).
+	// The exact escape depends on lipgloss profile, but the only place
+	// the new yellow style touches is "seed" — find the seed token
+	// and confirm it carries the high-intensity yellow code (33/93/11).
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(stripANSI(line), "◆ seed") {
+			if !strings.Contains(line, "\x1b[") {
+				t.Errorf("seed hub line has no ANSI: %q", line)
+			}
+			// 11 = bright yellow in xterm-256; lipgloss in ANSI profile
+			// usually maps to one of 33/93.
+			if !strings.Contains(line, "33") && !strings.Contains(line, "93") && !strings.Contains(line, "11") {
+				t.Errorf("seed hub should carry a yellow ANSI code; got %q", line)
+			}
+			return
+		}
+	}
+	t.Errorf("seed label not found in:\n%s", out)
+}
+
+func TestRenderTopologyReplicatorTargetHubIsMagenta(t *testing.T) {
+	at := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	state := model.State{}.
+		SetIdentity(model.LocalEndpoint, model.NodeIdentity{PeerID: "12D3KooWLocalSelf"}).
+		SetIdentity(model.EndpointID("w1"), model.NodeIdentity{PeerID: "12D3KooWWorkerOne"}).
+		ApplySnapshot(model.LocalEndpoint, model.Snapshot{
+			At: at,
+			// Local has a replicator targeting w1.
+			Replicators: []model.ReplicatorView{
+				{PeerID: "12D3KooWWorkerOne", Collections: []string{"User"}, Status: model.ReplicatorActive},
+			},
+		})
+
+	out := RenderTopology(140, 22, state)
+
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(stripANSI(line), "◆ w1") {
+			// 13 = bright magenta; ANSI 35 / 95.
+			if !strings.Contains(line, "35") && !strings.Contains(line, "95") && !strings.Contains(line, "13") {
+				t.Errorf("w1 hub should carry a magenta ANSI code (replicator target); got %q", line)
+			}
+			return
+		}
+	}
+	t.Errorf("w1 label not found in:\n%s", out)
+}
+
 // TestRenderTopologyAppliesColors enriches the topology view with lipgloss
 // styling: the local hub, remote hubs, shared peers, and replicator-target
 // peers each carry their own ANSI escape sequence so the user can read the
