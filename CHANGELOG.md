@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-06-10
+### Changed
+- **Project renamed to `meshscope`.** Module path is now
+  `github.com/edjroz/meshscope`; binary, docker-compose service
+  prefixes (`meshscope-seed`, `meshscope-scale-node-N`,
+  `meshscope-otel-collector`), and the runtime log file
+  (`meshscope.log`) follow.
+
+### Fixed
+- **Streamer no longer dedups itself into silence.** The generator
+  bakes a monotonic per-call sequence into `User.email`,
+  `Post.title`, `Sensor.deviceID`, and `Event.payload`. Without
+  it the seeded RNG's small combinatoric space (~3,920 unique
+  User combos) saturated within minutes, producing identical
+  field sets → identical content-addressed `_docID`s → DefraDB
+  silently dedup'd subsequent writes and the Events / Progress
+  tabs went quiet. Determinism for a given `--seed` is preserved.
+- **Query overlay submits on terminals that fold `ctrl+enter` into
+  plain `enter`.** macOS Terminal.app (among others) sends
+  identical bytes for the two; the overlay now also accepts `F5`,
+  `alt+enter`, and `ctrl+s` as submit aliases. Placeholder and
+  footer hints updated to surface the alternatives.
+
 ## [0.0.8] - 2026-06-11
 ### Added
 - **Scrollable tab bodies.** Each tab now owns a `bubbles/viewport`;

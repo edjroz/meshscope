@@ -8,7 +8,7 @@ appear in real time.
 
 ## Status
 
-Experimental, **v0.0.1**. APIs, keybindings, and the on-disk layout will
+Experimental, **v0.0.9**. APIs, keybindings, and the on-disk layout will
 change. Treat the embedded badger store as throwaway.
 
 ## Quick start
