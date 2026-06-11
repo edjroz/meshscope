@@ -218,11 +218,38 @@ func renderMultiHub(width, height int, state model.State) string {
 		hubByID[ep.ID] = hubs[i]
 	}
 
-	// Union of peers across all endpoints; for each peer collect the set of
-	// endpoints that see it.
+	// Reverse map from a known endpoint's PeerID back to its Endpoint, so
+	// peers we already render as hubs are not also placed as peer nodes.
+	knownByPeerID := endpointByPeerID(state)
+
+	// Canonical hub-to-hub edges: when endpoint A's active-peers list
+	// contains endpoint B's PeerID, A and B are connected. The key is the
+	// lex-sorted pair, so we never draw the same edge twice (A→B and B→A
+	// is one line). Self-edges (an endpoint seeing its own PeerID, which
+	// libp2p can briefly report) are dropped.
+	hubEdges := map[[2]model.EndpointID]struct{}{}
+	for _, ep := range endpoints {
+		for pid := range state.Peers[ep.ID] {
+			matched, ok := knownByPeerID[pid]
+			if !ok || matched.ID == ep.ID {
+				continue
+			}
+			a, b := ep.ID, matched.ID
+			if a > b {
+				a, b = b, a
+			}
+			hubEdges[[2]model.EndpointID{a, b}] = struct{}{}
+		}
+	}
+
+	// Union of peers across all endpoints, EXCLUDING those that are
+	// themselves known endpoints. Those flow through hubEdges instead.
 	peerOwners := map[string][]model.EndpointID{}
 	for _, ep := range endpoints {
 		for pid := range state.Peers[ep.ID] {
+			if _, known := knownByPeerID[pid]; known {
+				continue
+			}
 			peerOwners[pid] = append(peerOwners[pid], ep.ID)
 		}
 	}
@@ -310,6 +337,27 @@ func renderMultiHub(width, height int, state model.State) string {
 			h := hubByID[eid]
 			g.drawEdge(h.x, h.y, tx, ty)
 		}
+	}
+
+	// Hub-to-hub edges: one straight line per pair of endpoints that see
+	// each other. Deterministic iteration so the layout is reproducible.
+	hubPairs := make([][2]model.EndpointID, 0, len(hubEdges))
+	for p := range hubEdges {
+		hubPairs = append(hubPairs, p)
+	}
+	sort.Slice(hubPairs, func(i, j int) bool {
+		if hubPairs[i][0] != hubPairs[j][0] {
+			return hubPairs[i][0] < hubPairs[j][0]
+		}
+		return hubPairs[i][1] < hubPairs[j][1]
+	})
+	for _, pair := range hubPairs {
+		a, ok1 := hubByID[pair[0]]
+		b, ok2 := hubByID[pair[1]]
+		if !ok1 || !ok2 {
+			continue
+		}
+		g.drawEdge(a.x, a.y, b.x, b.y)
 	}
 
 	replTargets := replicatorTargets(state)
