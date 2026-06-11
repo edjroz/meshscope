@@ -20,6 +20,7 @@ import (
 	"github.com/edjroz/defra-control/internal/metrics"
 	"github.com/edjroz/defra-control/internal/model"
 	embed "github.com/edjroz/defra-control/internal/node"
+	otelpkg "github.com/edjroz/defra-control/internal/otel"
 	"github.com/edjroz/defra-control/internal/remote"
 	"github.com/edjroz/defra-control/internal/snapshot"
 	"github.com/edjroz/defra-control/internal/ui"
@@ -40,6 +41,7 @@ func main() {
 		logLevel    = flag.String("log-level", "error", "log level for DefraDB output (error|warn|info|debug)")
 		logFile     = flag.String("log-file", "./defra-control.log", "redirect DefraDB log output here (TUI uses the terminal)")
 		tick        = flag.Duration("tick", 2*time.Second, "snapshot poll interval")
+		prometheus  = flag.String("prometheus", otelpkg.DefaultScrapeURL, "Prometheus scrape URL exposed by the otel-collector (set to empty to disable the Metrics tab)")
 	)
 	var p2pListen multiFlag
 	var bootstrap multiFlag
@@ -124,8 +126,24 @@ func main() {
 	// viewProgress.
 	registry := metrics.NewRegistry()
 
+	// Phase B: build the OTel snapshot + scraper if the operator enabled
+	// it (--prometheus URL). The snapshot is stored on the Model so the
+	// Metrics tab can render under its mutex; the scraper goroutine
+	// spawned further down both updates the snapshot directly AND
+	// sends each MetricsMsg through the bubbletea program so the UI
+	// repaints on each scrape.
+	var otelSnap *otelpkg.Snapshot
+	var otelScraper *otelpkg.Scraper
+	if *prometheus != "" {
+		otelSnap = otelpkg.NewSnapshot(*prometheus)
+		otelScraper = otelpkg.NewScraper(*prometheus, 0)
+	}
+
 	p := tea.NewProgram(
-		ui.NewWithActionsByEndpoint(actionsByEndpoint).WithTick(*tick).WithMetrics(registry),
+		ui.NewWithActionsByEndpoint(actionsByEndpoint).
+			WithTick(*tick).
+			WithMetrics(registry).
+			WithMetricsSnapshot(otelSnap),
 		tea.WithAltScreen(),
 		tea.WithContext(ctx),
 	)
@@ -150,6 +168,20 @@ func main() {
 			}
 		}
 	}()
+
+	// OTel scrape loop. Mirrors the snapshot goroutines: an immediate
+	// first scrape so the Metrics tab paints on tab switch, then a
+	// ticker. The scraper writes to the snapshot directly (so View
+	// reads are fresh even between MetricsMsg deliveries) and emits
+	// MetricsMsg to nudge a repaint.
+	if otelScraper != nil {
+		go otelScraper.Run(ctx, *tick, func(msg otelpkg.MetricsMsg) {
+			if otelSnap != nil {
+				otelSnap.Apply(msg)
+			}
+			p.Send(msg)
+		})
+	}
 
 	// One snapshot goroutine per remote endpoint, mirroring the local one.
 	// Errors propagate through the SnapshotMsg.Err field; the reducer
