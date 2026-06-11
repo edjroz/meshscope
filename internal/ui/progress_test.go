@@ -7,6 +7,7 @@ import (
 
 	"github.com/edjroz/defra-control/internal/metrics"
 	"github.com/edjroz/defra-control/internal/model"
+	"github.com/edjroz/defra-control/internal/snapshot"
 )
 
 // TestViewProgressEmptyHint — when no Registry is wired or no
@@ -60,6 +61,28 @@ func TestViewProgressRendersOneRowPerKey(t *testing.T) {
 	// Most-active first: Post must appear before User in the rendered text.
 	if strings.Index(out, "Post") > strings.Index(out, "User") {
 		t.Errorf("Post should be rendered before User (more active): %q", out)
+	}
+}
+
+// TestSnapshotMsgDoesNotObserve — the Registry only counts events
+// from the event listener (Merge/Update). Snapshot ticks just
+// refresh state; counting them would conflate "we polled" with
+// "a doc merged" and the bars would lie. Regression test for a
+// plausible future bug where someone wires snapshot polling into
+// the rate counter.
+func TestSnapshotMsgDoesNotObserve(t *testing.T) {
+	reg := metrics.NewRegistry()
+	t0 := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	m := New().WithMetrics(reg)
+
+	snap := model.Snapshot{
+		At:    t0,
+		Peers: []model.PeerView{{PeerID: "alice", Multiaddr: "/ip4/1.1.1.1/tcp/9171", ConnectedAt: t0}},
+	}
+	m.Update(snapshot.SnapshotMsg{Endpoint: model.LocalEndpoint, Snap: snap})
+
+	if got := reg.Snapshot(t0.Add(time.Second)); len(got) != 0 {
+		t.Errorf("Snapshot tick incremented the rate counter: %+v", got)
 	}
 }
 
