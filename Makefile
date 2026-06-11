@@ -18,7 +18,7 @@ export DEFRADB_IMAGE
 export BASE_WORKER_PORT
 export MAX_WORKER_PORT
 
-.PHONY: test test-int build build-defradb scale-up scale-down scale-logs scale-clean scale-ports run
+.PHONY: test test-int build build-defradb scale-up scale-down scale-logs scale-clean scale-purge scale-ports run
 
 test:
 	go test ./...
@@ -53,7 +53,7 @@ scale-ports:
 	    idx=$${name##*-}; \
 	    port=$$(printf '%s\n' "$$ports" | grep -oE '0\.0\.0\.0:[0-9]+->9181' | head -n1 | sed -E 's/.*:([0-9]+).*/\1/'); \
 	    if [ -n "$$port" ]; then \
-	      printf "  --endpoint w%s=http://127.0.0.1:%s \\\\\n" "$$idx" "$$port"; \
+	      printf "  --endpoint w%s=http://127.0.0.1:%s\n" "$$idx" "$$port"; \
 	    fi; \
 	  done
 
@@ -65,6 +65,15 @@ scale-logs:
 
 scale-clean: scale-down
 	rm -rf scale-data/
+
+# scale-purge is the full reset: stop containers, drop anonymous volumes
+# and orphan containers, delete the persisted data dir, and remove the
+# local defradb image. The next `make scale-up` will rebuild everything
+# from scratch.
+scale-purge:
+	$(COMPOSE) down -v --remove-orphans
+	rm -rf scale-data/
+	-docker rmi $(DEFRADB_IMAGE)
 
 run:
 	go run .
