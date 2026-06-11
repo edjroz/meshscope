@@ -32,6 +32,41 @@ func TestViewMetricsEmptyHintEmptySnapshot(t *testing.T) {
 	}
 }
 
+// v0.0.5: distinguish "never scraped" / "scrape errored" / "scraped
+// successfully but the allow-list filtered everything out". The user
+// shipped a bug report with a scrape that ACTUALLY worked but our
+// filter discarded every sample — that case rendered as "not
+// reachable", which is wrong and unactionable.
+func TestViewMetricsScrapeErrShowsErrorHint(t *testing.T) {
+	snap := otel.NewSnapshot("http://example.test:9999/metrics")
+	snap.Apply(otel.MetricsMsg{ScrapedAt: time.Now(), Err: errBoom})
+	got := viewMetrics(snap, 20)
+	if !strings.Contains(got, "boom") {
+		t.Errorf("expected error message in hint, got:\n%s", got)
+	}
+}
+
+func TestViewMetricsReachedButFilteredHint(t *testing.T) {
+	snap := otel.NewSnapshot("http://example.test:9999/metrics")
+	// Successful scrape, but Samples is empty — every metric the
+	// collector emitted was either non-allow-listed or genuinely empty.
+	// The hint must NOT say "not reachable": the collector WAS reached.
+	snap.Apply(otel.MetricsMsg{ScrapedAt: time.Now()})
+	got := viewMetrics(snap, 20)
+	if strings.Contains(got, "not reachable") {
+		t.Errorf("collector was reached; should not say 'not reachable':\n%s", got)
+	}
+	if !strings.Contains(got, "no metrics") {
+		t.Errorf("expected 'no metrics' phrasing, got:\n%s", got)
+	}
+}
+
+var errBoom = stubErr("boom")
+
+type stubErr string
+
+func (e stubErr) Error() string { return string(e) }
+
 // TestViewMetricsRendersTwoEndpoints — the meat. Per the plan:
 //
 //	== seed ==
