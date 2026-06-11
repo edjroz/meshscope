@@ -122,3 +122,35 @@ func TestParseSubscribeFlag(t *testing.T) {
 		})
 	}
 }
+
+func TestPickReplicableMultiaddr(t *testing.T) {
+	cases := []struct {
+		name string
+		in   []string
+		want string
+	}{
+		{"empty", nil, ""},
+		{"only loopback v4", []string{"/ip4/127.0.0.1/tcp/9171/p2p/x"}, ""},
+		{"only any-addr v4", []string{"/ip4/0.0.0.0/tcp/9171/p2p/x"}, ""},
+		{"mixed: first is loopback, pick next",
+			[]string{"/ip4/127.0.0.1/tcp/9171/p2p/x", "/ip4/192.168.1.5/tcp/9171/p2p/x"},
+			"/ip4/192.168.1.5/tcp/9171/p2p/x"},
+		{"mixed: first is any, pick next",
+			[]string{"/ip4/0.0.0.0/tcp/9171/p2p/x", "/ip4/10.0.0.5/tcp/9171/p2p/x"},
+			"/ip4/10.0.0.5/tcp/9171/p2p/x"},
+		{"docker-host gateway is fine",
+			[]string{"/ip4/192.168.65.1/tcp/41946/p2p/x"},
+			"/ip4/192.168.65.1/tcp/41946/p2p/x"},
+		{"no /p2p/ tail still selectable when non-loopback",
+			[]string{"/ip4/10.0.0.5/tcp/9171"},
+			"/ip4/10.0.0.5/tcp/9171"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := pickReplicableMultiaddr(c.in)
+			if got != c.want {
+				t.Errorf("pickReplicableMultiaddr(%v) = %q, want %q", c.in, got, c.want)
+			}
+		})
+	}
+}
